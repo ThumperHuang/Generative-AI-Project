@@ -1,2 +1,5 @@
 pyyaml
 groq
+fastapi
+uvicorn
+httpx

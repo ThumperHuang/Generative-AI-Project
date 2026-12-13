@@ -1,0 +1,262 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>修稿小助手</title>
+  <style>
+    :root {
+      color-scheme: light;
+      font-family: "Segoe UI", "Noto Sans TC", sans-serif;
+      color: #20302b;
+      background: #f3f6f3;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 32px 16px; }
+    main { max-width: 900px; margin: 0 auto; }
+    h1, h2, h3 { color: #214e3d; }
+    h1 { margin-top: 0; }
+    .panel {
+      background: #fff;
+      border: 1px solid #dce6df;
+      border-radius: 12px;
+      padding: 22px;
+      margin: 18px 0;
+      box-shadow: 0 4px 16px #173a2910;
+    }
+    label { display: block; font-weight: 650; margin: 14px 0 7px; }
+    select, textarea, button {
+      font: inherit;
+      border-radius: 7px;
+      padding: 10px 12px;
+    }
+    select, textarea { width: 100%; border: 1px solid #bdcec2; }
+    textarea { min-height: 190px; resize: vertical; }
+    .mock-option { display: flex; align-items: center; gap: 8px; }
+    .mock-option label { margin: 0; }
+    button {
+      border: 0;
+      background: #28714e;
+      color: white;
+      font-weight: 700;
+      cursor: pointer;
+      margin-top: 16px;
+      min-width: 140px;
+    }
+    button:disabled { background: #82988a; cursor: wait; }
+    .muted { color: #5b6d62; }
+    .error { color: #a32626; font-weight: 650; }
+    .pass { color: #17663b; font-weight: 700; }
+    .fail { color: #a32626; font-weight: 700; }
+    pre {
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      background: #f5f8f5;
+      border-radius: 7px;
+      padding: 14px;
+      margin: 8px 0 0;
+    }
+    table { border-collapse: collapse; width: 100%; margin-top: 10px; }
+    th, td { padding: 9px; border-bottom: 1px solid #dce6df; text-align: left; }
+    .round { padding: 12px 0; border-top: 1px solid #e3ebe5; }
+    ul { padding-left: 24px; }
+    li { margin: 5px 0; }
+    @media (max-width: 600px) {
+      body { padding: 18px 10px; }
+      .panel { padding: 16px; }
+      th, td { padding: 6px 3px; font-size: .9rem; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>修稿小助手</h1>
+    <p class="muted">選擇設定檔並貼上素材，開始逐輪修稿與審閱。</p>
+
+    <form id="run-form" class="panel">
+      <label for="config">設定檔</label>
+      <select id="config" name="config" required>
+        <option value="">載入設定檔中…</option>
+      </select>
+
+      <label for="material">素材文字</label>
+      <textarea id="material" name="material" maxlength="5000" required
+        placeholder="請貼上你的經歷與想表達的內容（最多 5000 字）"></textarea>
+      <p class="muted"><span id="char-count">0</span> / 5000 字</p>
+
+      <div class="mock-option">
+        <input id="mock" name="mock" type="checkbox" checked>
+        <label for="mock">使用 Mock 模式</label>
+      </div>
+      <button id="submit-button" type="submit">開始修稿</button>
+      <p id="form-message" aria-live="polite"></p>
+    </form>
+
+    <section id="result" class="panel" aria-live="polite" hidden>
+      <h2>執行結果</h2>
+      <div id="result-content"></div>
+    </section>
+  </main>
+
+  <script>
+    const configSelect = document.querySelector("#config");
+    const form = document.querySelector("#run-form");
+    const submitButton = document.querySelector("#submit-button");
+    const formMessage = document.querySelector("#form-message");
+    const resultPanel = document.querySelector("#result");
+    const resultContent = document.querySelector("#result-content");
+    const materialInput = document.querySelector("#material");
+
+    function addText(parent, tag, text, className) {
+      const element = document.createElement(tag);
+      element.textContent = text == null ? "" : String(text);
+      if (className) element.className = className;
+      parent.appendChild(element);
+      return element;
+    }
+
+    async function loadConfigs() {
+      try {
+        let response;
+        try {
+          response = await fetch("/api/configs");
+        } catch {
+          throw new Error("無法連線至本機伺服器，請確認服務已啟動。");
+        }
+        if (!response.ok) throw new Error("無法載入設定檔清單。");
+        const names = await response.json();
+        configSelect.replaceChildren();
+        if (!names.length) {
+          addText(configSelect, "option", "找不到設定檔").value = "";
+          return;
+        }
+        for (const name of names) {
+          const option = document.createElement("option");
+          option.value = name;
+          option.textContent = name;
+          configSelect.appendChild(option);
+        }
+      } catch (error) {
+        configSelect.replaceChildren();
+        addText(configSelect, "option", "設定檔載入失敗").value = "";
+        formMessage.textContent = "錯誤：" + (error.message || "設定檔載入失敗。");
+        formMessage.className = "error";
+      }
+    }
+
+    function addStringList(parent, title, values) {
+      addText(parent, "h3", title);
+      const list = document.createElement("ul");
+      for (const value of values || []) addText(list, "li", value);
+      parent.appendChild(list);
+    }
+
+    function renderResult(data) {
+      resultContent.replaceChildren();
+      resultPanel.hidden = false;
+
+      if (data.status === "insufficient_material") {
+        addText(resultContent, "p", "素材資訊不足，請補充以下內容。", "fail");
+        addStringList(resultContent, "追問問題", data.questions);
+      } else {
+        addText(
+          resultContent,
+          "p",
+          data.passed ? "修稿通過" : "修稿未通過",
+          data.passed ? "pass" : "fail"
+        );
+        if (data.fail_reason) addText(resultContent, "p", data.fail_reason);
+        addText(resultContent, "h3", "最終稿");
+        addText(resultContent, "pre", data.final_draft);
+
+        addText(resultContent, "h3", "每輪審稿");
+        for (const [index, round] of (data.rounds || []).entries()) {
+          const section = document.createElement("section");
+          section.className = "round";
+          addText(section, "h3", "第 " + index + " 輪");
+          const table = document.createElement("table");
+          const body = document.createElement("tbody");
+          const dimensions = [
+            ["具體性", "specificity"],
+            ["真誠度", "sincerity"],
+            ["結構", "structure"],
+            ["語氣", "tone"]
+          ];
+          for (const [label, key] of dimensions) {
+            const row = document.createElement("tr");
+            addText(row, "th", label);
+            addText(row, "td", round.scores ? round.scores[key] : "");
+            body.appendChild(row);
+          }
+          const averageRow = document.createElement("tr");
+          addText(averageRow, "th", "平均分數");
+          addText(averageRow, "td", round.average_score);
+          body.appendChild(averageRow);
+          const countRow = document.createElement("tr");
+          addText(countRow, "th", "字數");
+          addText(countRow, "td", round.char_count);
+          body.appendChild(countRow);
+          table.appendChild(body);
+          section.appendChild(table);
+          addStringList(section, "缺點", round.weaknesses);
+          addStringList(section, "修改建議", round.suggestions);
+          addStringList(section, "硬規則問題", round.hard_issues);
+          resultContent.appendChild(section);
+        }
+      }
+
+      addText(resultContent, "h3", "進度事件");
+      const events = document.createElement("ol");
+      for (const item of data.events || []) {
+        const info = JSON.stringify(item.info || {});
+        addText(events, "li", String(item.event || "") + "：" + info);
+      }
+      resultContent.appendChild(events);
+    }
+
+    materialInput.addEventListener("input", () => {
+      document.querySelector("#char-count").textContent = materialInput.value.length;
+    });
+
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      submitButton.disabled = true;
+      submitButton.textContent = "處理中…";
+      formMessage.textContent = "";
+      formMessage.className = "";
+      resultPanel.hidden = true;
+
+      try {
+        let response;
+        try {
+          response = await fetch("/api/run", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              config: configSelect.value,
+              material: materialInput.value,
+              mock: document.querySelector("#mock").checked
+            })
+          });
+        } catch {
+          throw new Error("無法連線至本機伺服器，請確認服務已啟動。");
+        }
+        const data = await response.json();
+        if (!response.ok) {
+          const message = typeof data.detail === "string" ? data.detail : "請檢查輸入內容。";
+          throw new Error(message);
+        }
+        renderResult(data);
+      } catch (error) {
+        formMessage.textContent = "錯誤：" + (error.message || "伺服器執行失敗。");
+        formMessage.className = "error";
+      } finally {
+        submitButton.disabled = false;
+        submitButton.textContent = "開始修稿";
+      }
+    });
+
+    loadConfigs();
+  </script>
+</body>
+</html>

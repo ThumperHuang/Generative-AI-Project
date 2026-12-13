@@ -16,6 +16,10 @@ if hasattr(sys.stdout, "reconfigure"):
 REQUIRED_SCORE_KEYS = ("specificity", "sincerity", "structure", "tone")
 
 
+class EngineError(Exception):
+    """可由呼叫端攔截的引擎設定或執行錯誤。"""
+
+
 def clean_llm_output(text: str) -> str:
     """移除 LLM 回傳中的 <think>...</think> 思考區塊並清理前後空白。"""
     cleaned = re.sub(r"<think>.*?</think>", "", text or "", flags=re.DOTALL)
@@ -23,11 +27,12 @@ def clean_llm_output(text: str) -> str:
 
 
 def call_llm(prompt: str, model: str, temperature: float) -> str:
-    """呼叫 Groq LLM 取得回覆文字，缺少金鑰時結束程式，遇到 429 則重試最多 3 次。"""
+    """呼叫 Groq LLM 取得回覆文字，遇到 429 則重試最多 3 次。"""
     api_key = os.environ.get("GROQ_API_KEY")
     if not api_key or not api_key.strip():
-        print("錯誤：找不到環境變數 GROQ_API_KEY，請先設定 Groq API 金鑰後再執行。")
-        sys.exit(1)
+        raise EngineError(
+            "錯誤：找不到環境變數 GROQ_API_KEY，請先設定 Groq API 金鑰後再執行。"
+        )
 
     client = Groq(api_key=api_key)
     max_retries = 3
@@ -164,8 +169,7 @@ def validate_models(config: dict) -> None:
             or "【" in model_name
             or "在這裡填" in model_name
         ):
-            print("請先在 essay.yaml 填入真實的 Groq 模型名稱")
-            sys.exit(1)
+            raise EngineError("請先在 essay.yaml 填入真實的 Groq 模型名稱")
 
 
 def create_mock_llm():
@@ -321,9 +325,17 @@ def run_pipeline(
     output_dir: Path = Path("outputs"),
     log_dir: Path = Path("logs"),
     llm_fn=None,
+    progress_fn=None,
+    save: bool = True,
 ) -> dict:
     """執行完整「素材檢查 → 規劃 → 擬稿 → 硬規則檢查 → AI 審稿 → 判斷 → 退回修改 → 輸出」流程。"""
     validate_models(config)
+
+    def report(event: str, info: dict, message: str) -> None:
+        if progress_fn is not None:
+            progress_fn(event, info)
+        else:
+            print(message)
 
     active_llm = llm_fn or (create_mock_llm() if mock else call_llm)
     task_name = config["task_name"]
@@ -338,7 +350,7 @@ def run_pipeline(
     raw_target_min = config.get("target_min_chars")
     target_min_chars = 450 if raw_target_min is None else int(raw_target_min)
 
-    print("[1/5] 正在檢查素材具體性...")
+    report("material_check", {"stage": 1}, "[1/5] 正在檢查素材具體性...")
     material_check = call_json(
         format_prompt(prompts["check_material"], material=material),
         model=review_model,
@@ -348,25 +360,34 @@ def run_pipeline(
     )
     if not material_check["sufficient"]:
         questions = material_check["questions"][:2]
-        print("素材尚不夠具體，請先補充以下問題後再重新執行：")
-        for idx, q in enumerate(questions, start=1):
-            print(f"{idx}. {q}")
+        report(
+            "insufficient_material",
+            {"questions": questions},
+            "素材尚不夠具體，請先補充以下問題後再重新執行：\n"
+            + "\n".join(f"{idx}. {q}" for idx, q in enumerate(questions, start=1)),
+        )
         return {"status": "insufficient_material", "questions": questions}
 
     material_suggestions = material_check.get("suggestions") or []
     if material_suggestions:
-        print("素材已足夠，以下補充建議供參考（不影響繼續執行）：")
-        for idx, suggestion in enumerate(material_suggestions, start=1):
-            print(f"{idx}. {suggestion}")
+        report(
+            "material_suggestions",
+            {"suggestions": material_suggestions},
+            "素材已足夠，以下補充建議供參考（不影響繼續執行）：\n"
+            + "\n".join(
+                f"{idx}. {suggestion}"
+                for idx, suggestion in enumerate(material_suggestions, start=1)
+            ),
+        )
 
-    print("[2/5] 正在規劃文章大綱...")
+    report("planning", {"stage": 2}, "[2/5] 正在規劃文章大綱...")
     outline = active_llm(
         format_prompt(prompts["plan"], material=material),
         model=draft_model,
         temperature=0.7,
     )
 
-    print("[3/5] 正在撰寫第 0 輪初稿...")
+    report("drafting", {"stage": 3, "round": 0}, "[3/5] 正在撰寫第 0 輪初稿...")
     draft = active_llm(
         format_prompt(prompts["draft"], outline=outline, material=material),
         model=draft_model,
@@ -378,7 +399,11 @@ def run_pipeline(
     fail_reason = ""
 
     for round_idx in range(max_rounds + 1):
-        print(f"[4/5] 正在進行第 {round_idx} 輪硬規則檢查與獨立 AI 審稿...")
+        report(
+            "reviewing",
+            {"stage": 4, "round": round_idx},
+            f"[4/5] 正在進行第 {round_idx} 輪硬規則檢查與獨立 AI 審稿...",
+        )
         hard_issues = hard_check(draft, hard_rules)
 
         review_prompt = format_prompt(
@@ -407,17 +432,32 @@ def run_pipeline(
             }
         )
 
-        print(
-            f"第 {round_idx} 輪結果：平均分數 {avg_score}（門檻 {pass_threshold}），硬規則問題 {len(hard_issues)} 項。"
+        report(
+            "review_result",
+            {
+                "round": round_idx,
+                "average_score": avg_score,
+                "pass_threshold": pass_threshold,
+                "hard_issues": hard_issues,
+            },
+            f"第 {round_idx} 輪結果：平均分數 {avg_score}（門檻 {pass_threshold}），硬規則問題 {len(hard_issues)} 項。",
         )
 
         if avg_score >= pass_threshold and not hard_issues:
             passed = True
-            print(f"第 {round_idx} 輪已通過所有標準，結束修改迴圈。")
+            report(
+                "round_passed",
+                {"round": round_idx},
+                f"第 {round_idx} 輪已通過所有標準，結束修改迴圈。",
+            )
             break
 
         if round_idx < max_rounds:
-            print(f"未通過標準，正在進行第 {round_idx + 1} 次退回修改...")
+            report(
+                "revision",
+                {"round": round_idx, "next_round": round_idx + 1},
+                f"未通過標準，正在進行第 {round_idx + 1} 次退回修改...",
+            )
             feedback = build_feedback_text(
                 hard_issues,
                 review_data,
@@ -439,7 +479,7 @@ def run_pipeline(
             if hard_issues:
                 reasons.append(f"硬規則仍有 {len(hard_issues)} 項未通過")
             fail_reason = f"已達最大修改次數（{max_rounds} 次），仍未通過：{' 且 '.join(reasons)}。"
-            print(fail_reason)
+            report("pipeline_failed", {"fail_reason": fail_reason}, fail_reason)
 
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     log_data = {
@@ -456,24 +496,36 @@ def run_pipeline(
         "rounds": rounds_log,
     }
 
-    output_path, log_path = save_results(
-        task_name=task_name,
-        final_draft=draft,
-        log_data=log_data,
-        output_dir=output_dir,
-        log_dir=log_dir,
-    )
-    print(f"[5/5] 已輸出最終稿件至：{output_path}")
-    print(f"[5/5] 已輸出審稿紀錄至：{log_path}")
-
-    return {
+    result = {
         "status": "completed",
         "passed": passed,
         "fail_reason": fail_reason,
-        "output_path": str(output_path),
-        "log_path": str(log_path),
         "log_data": log_data,
     }
+    if save:
+        output_path, log_path = save_results(
+            task_name=task_name,
+            final_draft=draft,
+            log_data=log_data,
+            output_dir=output_dir,
+            log_dir=log_dir,
+        )
+        report(
+            "saving",
+            {
+                "stage": 5,
+                "output_path": str(output_path),
+                "log_path": str(log_path),
+            },
+            f"[5/5] 已輸出最終稿件至：{output_path}\n"
+            f"[5/5] 已輸出審稿紀錄至：{log_path}",
+        )
+        result["output_path"] = str(output_path)
+        result["log_path"] = str(log_path)
+    else:
+        report("completed", {"stage": 5, "saved": False}, "[5/5] 流程完成，未儲存檔案。")
+
+    return result
 
 
 def main() -> None:
@@ -490,7 +542,11 @@ def main() -> None:
     config = yaml.safe_load(config_path.read_text(encoding="utf-8"))
     material = input_path.read_text(encoding="utf-8")
 
-    run_pipeline(config=config, material=material, mock=args.mock)
+    try:
+        run_pipeline(config=config, material=material, mock=args.mock)
+    except EngineError as err:
+        print(err)
+        sys.exit(1)
 
 
 if __name__ == "__main__":

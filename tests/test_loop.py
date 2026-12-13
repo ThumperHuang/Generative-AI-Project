@@ -150,6 +150,37 @@ class TestLoopAndValidation(unittest.TestCase):
             parsed = engine.call_json("測試 JSON", "test-model", 0.2)
         self.assertEqual(parsed, {"ok": True})
 
+    def test_call_llm_raises_engine_error_without_api_key(self):
+        """缺少 API 金鑰時由呼叫端接收 EngineError，且不建立 API client。"""
+        with patch.dict("os.environ", {}, clear=True):
+            with patch("engine.Groq") as groq:
+                with self.assertRaisesRegex(engine.EngineError, "GROQ_API_KEY"):
+                    engine.call_llm("測試提示", "test-model", 0.2)
+        groq.assert_not_called()
+
+    def test_main_prints_engine_error_and_exits_with_status_one(self):
+        """命令列入口攔截 EngineError，印出原訊息並以狀態碼 1 結束。"""
+        error_message = "引擎錯誤測試"
+        with tempfile.TemporaryDirectory() as tmpdir:
+            config_path = Path(tmpdir) / "config.yaml"
+            input_path = Path(tmpdir) / "input.txt"
+            config_path.write_text("test: true", encoding="utf-8")
+            input_path.write_text("測試素材", encoding="utf-8")
+            with patch(
+                "sys.argv",
+                ["engine.py", "--config", str(config_path), "--input", str(input_path)],
+            ):
+                with patch(
+                    "engine.run_pipeline", side_effect=engine.EngineError(error_message)
+                ):
+                    output = io.StringIO()
+                    with redirect_stdout(output):
+                        with self.assertRaises(SystemExit) as ctx:
+                            engine.main()
+
+        self.assertEqual(ctx.exception.code, 1)
+        self.assertEqual(output.getvalue(), error_message + "\n")
+
     def test_review_json_validation_and_retries(self):
         """測試審稿 JSON 缺欄位或分數超出 1~5 時會視為格式錯誤並重試。"""
         responses = iter(
@@ -221,12 +252,57 @@ class TestLoopAndValidation(unittest.TestCase):
         for bad_name in ("", "【在這裡填你的 Groq 模型名稱】", "請在這裡填模型"):
             cfg = copy.deepcopy(self.config)
             cfg["draft_model"] = bad_name
-            buf = io.StringIO()
-            with redirect_stdout(buf):
-                with self.assertRaises(SystemExit) as ctx:
-                    engine.validate_models(cfg)
-            self.assertEqual(ctx.exception.code, 1)
-            self.assertIn("請先在 essay.yaml 填入真實的 Groq 模型名稱", buf.getvalue())
+            with self.assertRaisesRegex(
+                engine.EngineError, "請先在 essay.yaml 填入真實的 Groq 模型名稱"
+            ):
+                engine.validate_models(cfg)
+
+    def test_progress_callback_receives_stages_and_review_results(self):
+        """進度 callback 會收到流程階段及各輪審稿結果事件。"""
+        events = []
+        with tempfile.TemporaryDirectory() as tmpdir:
+            result = engine.run_pipeline(
+                config=copy.deepcopy(self.config),
+                material=self.material,
+                mock=True,
+                output_dir=Path(tmpdir) / "outputs",
+                log_dir=Path(tmpdir) / "logs",
+                progress_fn=lambda event, info: events.append((event, info)),
+            )
+
+        event_names = [event for event, _ in events]
+        self.assertIn("material_check", event_names)
+        self.assertIn("planning", event_names)
+        self.assertIn("drafting", event_names)
+        self.assertIn("reviewing", event_names)
+        self.assertIn("review_result", event_names)
+        self.assertIn("saving", event_names)
+        review_results = [info for event, info in events if event == "review_result"]
+        self.assertEqual(len(review_results), len(result["log_data"]["rounds"]))
+        self.assertEqual(review_results[0]["round"], 0)
+        self.assertIn("average_score", review_results[0])
+
+    def test_save_false_does_not_create_output_or_log_files(self):
+        """save=False 回傳 log_data，但不寫入檔案或回傳檔案路徑。"""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp_path = Path(tmpdir)
+            out_dir = tmp_path / "outputs"
+            log_dir = tmp_path / "logs"
+            result = engine.run_pipeline(
+                config=copy.deepcopy(self.config),
+                material=self.material,
+                mock=True,
+                output_dir=out_dir,
+                log_dir=log_dir,
+                save=False,
+            )
+
+        self.assertEqual(result["status"], "completed")
+        self.assertIn("log_data", result)
+        self.assertNotIn("output_path", result)
+        self.assertNotIn("log_path", result)
+        self.assertFalse(out_dir.exists())
+        self.assertFalse(log_dir.exists())
 
     def test_insufficient_material_stops_early(self):
         """測試素材不足時只輸出追問並結束，不進入後續擬稿與審稿步驟。"""

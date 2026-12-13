@@ -1,11 +1,17 @@
+import copy
 import logging
+import os
+import re
 import threading
+import uuid
+from collections import OrderedDict
 from pathlib import Path
 
 import uvicorn
 import yaml
 from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel, StrictBool
 
 import engine
@@ -15,6 +21,9 @@ BASE_DIR = Path(__file__).resolve().parent
 CONFIG_DIR = BASE_DIR / "configs"
 INDEX_PATH = BASE_DIR / "web" / "index.html"
 RUN_LOCK = threading.Lock()
+JOBS_LOCK = threading.Lock()
+JOBS: OrderedDict[str, dict] = OrderedDict()
+MAX_JOBS = 20
 
 app = FastAPI()
 
@@ -23,6 +32,14 @@ class RunRequest(BaseModel):
     config: str
     material: str
     mock: StrictBool
+
+
+@app.exception_handler(RequestValidationError)
+async def handle_invalid_request(_request, _error) -> JSONResponse:
+    return JSONResponse(
+        status_code=400,
+        content={"detail": "請提供有效的設定檔名稱、素材文字與 Mock 布林值。"},
+    )
 
 
 def _config_names() -> list[str]:
@@ -42,6 +59,11 @@ def index() -> FileResponse:
 @app.get("/api/configs")
 def list_configs() -> list[str]:
     return _config_names()
+
+
+@app.get("/favicon.ico", status_code=204)
+def favicon() -> Response:
+    return Response(status_code=204)
 
 
 def _format_result(result: dict, events: list[dict]) -> dict:
@@ -75,8 +97,67 @@ def _format_result(result: dict, events: list[dict]) -> dict:
     }
 
 
+def _append_event(job_id: str, event: str, info: dict) -> None:
+    with JOBS_LOCK:
+        job = JOBS.get(job_id)
+        if job is not None:
+            job["events"].append({"event": event, "info": info})
+
+
+def _set_job_error(job_id: str, message: str) -> None:
+    with JOBS_LOCK:
+        job = JOBS.get(job_id)
+        if job is not None:
+            job["state"] = "error"
+            job["error"] = message
+
+
+def _run_job(job_id: str, config: dict, material: str, mock: bool) -> None:
+    try:
+        result = engine.run_pipeline(
+            config,
+            material,
+            mock=mock,
+            save=False,
+            progress_fn=lambda event, info: _append_event(job_id, event, info),
+        )
+        with JOBS_LOCK:
+            job = JOBS.get(job_id)
+            if job is not None:
+                formatted_result = _format_result(result, job["events"])
+                job["result"] = formatted_result
+                job["state"] = "completed"
+    except engine.EngineError as err:
+        _set_job_error(job_id, str(err))
+    except Exception:
+        logging.error("Unexpected failure while running the writing pipeline.")
+        _set_job_error(job_id, "修稿執行失敗，請稍後再試。")
+    finally:
+        RUN_LOCK.release()
+
+
+def _store_running_job(job_id: str) -> None:
+    with JOBS_LOCK:
+        while len(JOBS) >= MAX_JOBS:
+            oldest_finished = next(
+                (key for key, job in JOBS.items() if job["state"] != "running"),
+                None,
+            )
+            if oldest_finished is None:
+                raise HTTPException(
+                    status_code=429, detail="目前已有修稿工作進行中，請稍後再試。"
+                )
+            del JOBS[oldest_finished]
+        JOBS[job_id] = {
+            "state": "running",
+            "events": [],
+            "result": None,
+            "error": None,
+        }
+
+
 @app.post("/api/run")
-def run(request: RunRequest) -> dict:
+def run(request: RunRequest) -> dict[str, str]:
     config_name = request.config
     if (
         not config_name
@@ -94,36 +175,68 @@ def run(request: RunRequest) -> dict:
     if len(material) > 5000:
         raise HTTPException(status_code=400, detail="素材不可超過 5000 字。")
 
+    try:
+        config_path = CONFIG_DIR / config_name
+        config = yaml.safe_load(config_path.read_text(encoding="utf-8"))
+        engine.validate_models(config)
+    except engine.EngineError as err:
+        raise HTTPException(status_code=400, detail=str(err)) from err
+    except Exception:
+        logging.error("Unable to load the selected configuration.")
+        raise HTTPException(
+            status_code=500, detail="無法載入設定檔，請稍後再試。"
+        ) from None
+
+    if not request.mock:
+        api_key = os.environ.get("GROQ_API_KEY")
+        if not api_key or not api_key.strip():
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    "錯誤：找不到環境變數 GROQ_API_KEY，"
+                    "請先設定 Groq API 金鑰後再執行。"
+                ),
+            )
+
     if not RUN_LOCK.acquire(blocking=False):
         raise HTTPException(
             status_code=429, detail="目前已有修稿工作進行中，請稍後再試。"
         )
 
-    events = []
     try:
-        config_path = CONFIG_DIR / config_name
-        config = yaml.safe_load(config_path.read_text(encoding="utf-8"))
-
-        def collect_progress(event: str, info: dict) -> None:
-            events.append({"event": event, "info": info})
-
-        result = engine.run_pipeline(
-            config,
-            material,
-            mock=request.mock,
-            save=False,
-            progress_fn=collect_progress,
+        job_id = uuid.uuid4().hex
+        _store_running_job(job_id)
+        worker = threading.Thread(
+            target=_run_job,
+            args=(job_id, config, material, request.mock),
+            daemon=True,
         )
-        return _format_result(result, events)
-    except engine.EngineError as err:
-        raise HTTPException(status_code=400, detail=str(err)) from err
-    except Exception:
-        logging.error("Unexpected failure while running the writing pipeline.")
-        raise HTTPException(
-            status_code=500, detail="伺服器執行失敗，請稍後再試。"
-        ) from None
-    finally:
+        worker.start()
+    except HTTPException:
         RUN_LOCK.release()
+        raise
+    except Exception:
+        with JOBS_LOCK:
+            JOBS.pop(job_id, None)
+        RUN_LOCK.release()
+        logging.error("Unable to start the writing pipeline.")
+        raise HTTPException(
+            status_code=500, detail="無法啟動修稿工作，請稍後再試。"
+        ) from None
+    return {"job_id": job_id}
+
+
+@app.get("/api/jobs/{job_id}")
+def get_job(job_id: str) -> dict:
+    if re.fullmatch(r"[0-9a-fA-F]{32}", job_id) is None:
+        raise HTTPException(status_code=404, detail="找不到此修稿工作。")
+    job_id = job_id.lower()
+
+    with JOBS_LOCK:
+        job = JOBS.get(job_id)
+        if job is None:
+            raise HTTPException(status_code=404, detail="找不到此修稿工作。")
+        return copy.deepcopy(job)
 
 
 if __name__ == "__main__":

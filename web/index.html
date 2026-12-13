@@ -88,12 +88,15 @@
         <input id="mock" name="mock" type="checkbox" checked>
         <label for="mock">使用 Mock 模式</label>
       </div>
+      <p class="muted">Mock 只用來測試流程,不會依素材產生內容</p>
       <button id="submit-button" type="submit">開始修稿</button>
       <p id="form-message" aria-live="polite"></p>
     </form>
 
     <section id="result" class="panel" aria-live="polite" hidden>
       <h2>執行結果</h2>
+      <h3>即時進度</h3>
+      <ol id="progress-events"></ol>
       <div id="result-content"></div>
     </section>
   </main>
@@ -105,7 +108,14 @@
     const formMessage = document.querySelector("#form-message");
     const resultPanel = document.querySelector("#result");
     const resultContent = document.querySelector("#result-content");
+    const progressEvents = document.querySelector("#progress-events");
     const materialInput = document.querySelector("#material");
+    let activeJobId = null;
+    let pollingTimer = null;
+    let pollingFailures = 0;
+    let nextEventIndex = 0;
+    let runStartedAt = 0;
+    let currentMock = true;
 
     function addText(parent, tag, text, className) {
       const element = document.createElement(tag);
@@ -136,10 +146,10 @@
           option.textContent = name;
           configSelect.appendChild(option);
         }
-      } catch (error) {
+      } catch {
         configSelect.replaceChildren();
         addText(configSelect, "option", "設定檔載入失敗").value = "";
-        formMessage.textContent = "錯誤：" + (error.message || "設定檔載入失敗。");
+        formMessage.textContent = "錯誤：無法載入設定檔清單，請確認本機服務已啟動。";
         formMessage.className = "error";
       }
     }
@@ -149,6 +159,19 @@
       const list = document.createElement("ul");
       for (const value of values || []) addText(list, "li", value);
       parent.appendChild(list);
+    }
+
+    function showProgressEvents(events) {
+      while (nextEventIndex < events.length) {
+        const item = events[nextEventIndex];
+        const info = JSON.stringify(item.info || {});
+        addText(
+          progressEvents,
+          "li",
+          String(item.event || "") + "：" + info
+        );
+        nextEventIndex += 1;
+      }
     }
 
     function renderResult(data) {
@@ -166,7 +189,23 @@
           data.passed ? "pass" : "fail"
         );
         if (data.fail_reason) addText(resultContent, "p", data.fail_reason);
-        addText(resultContent, "h3", "最終稿");
+        const draftHeading = document.createElement("div");
+        draftHeading.style.display = "flex";
+        draftHeading.style.alignItems = "center";
+        draftHeading.style.justifyContent = "space-between";
+        addText(draftHeading, "h3", "最終稿");
+        const copyButton = addText(draftHeading, "button", "複製");
+        copyButton.type = "button";
+        copyButton.addEventListener("click", async () => {
+          try {
+            await navigator.clipboard.writeText(data.final_draft || "");
+            copyButton.textContent = "已複製";
+          } catch {
+            formMessage.textContent = "複製失敗，請確認瀏覽器剪貼簿權限。";
+            formMessage.className = "error";
+          }
+        });
+        resultContent.appendChild(draftHeading);
         addText(resultContent, "pre", data.final_draft);
 
         addText(resultContent, "h3", "每輪審稿");
@@ -204,18 +243,92 @@
           resultContent.appendChild(section);
         }
       }
+    }
 
-      addText(resultContent, "h3", "進度事件");
-      const events = document.createElement("ol");
-      for (const item of data.events || []) {
-        const info = JSON.stringify(item.info || {});
-        addText(events, "li", String(item.event || "") + "：" + info);
+    function stopPolling() {
+      if (pollingTimer !== null) {
+        clearTimeout(pollingTimer);
+        pollingTimer = null;
       }
-      resultContent.appendChild(events);
+    }
+
+    function restoreSubmitButton() {
+      submitButton.disabled = false;
+      submitButton.textContent = "開始修稿";
+    }
+
+    function schedulePoll(jobId) {
+      pollingTimer = setTimeout(() => pollJob(jobId), 1000);
+    }
+
+    async function pollJob(jobId) {
+      if (activeJobId !== jobId) return;
+
+      try {
+        const response = await fetch("/api/jobs/" + encodeURIComponent(jobId));
+        if (!response.ok) throw new Error("無法取得修稿進度。");
+        const job = await response.json();
+        pollingFailures = 0;
+        showProgressEvents(job.events || []);
+
+        if (!currentMock && Date.now() - runStartedAt > 20000) {
+          formMessage.textContent = "真實模式需要一到兩分鐘，請稍候";
+          formMessage.className = "muted";
+        }
+
+        if (job.state === "completed") {
+          activeJobId = null;
+          stopPolling();
+          restoreSubmitButton();
+          formMessage.textContent = "";
+          formMessage.className = "";
+          renderResult(job.result || {});
+          return;
+        }
+        if (job.state === "error") {
+          activeJobId = null;
+          stopPolling();
+          restoreSubmitButton();
+          formMessage.textContent = "錯誤：" + (job.error || "修稿執行失敗。");
+          formMessage.className = "error";
+          return;
+        }
+      } catch {
+        pollingFailures += 1;
+        if (pollingFailures >= 5) {
+          activeJobId = null;
+          stopPolling();
+          restoreSubmitButton();
+          formMessage.textContent = "連續 5 次無法取得修稿進度，已停止查詢，請稍後重試。";
+          formMessage.className = "error";
+          return;
+        }
+        formMessage.textContent =
+          "進度查詢暫時失敗，將重試（" + pollingFailures + " / 5）。";
+        formMessage.className = "error";
+      }
+
+      if (activeJobId === jobId) schedulePoll(jobId);
     }
 
     materialInput.addEventListener("input", () => {
       document.querySelector("#char-count").textContent = materialInput.value.length;
+    });
+
+    window.addEventListener("beforeunload", (event) => {
+      if (activeJobId) {
+        formMessage.textContent = "修稿仍在執行，離開頁面會停止進度更新。";
+        formMessage.className = "error";
+        event.preventDefault();
+        event.returnValue = "";
+      }
+    });
+
+    window.addEventListener("pagehide", () => {
+      if (activeJobId) {
+        activeJobId = null;
+        stopPolling();
+      }
     });
 
     form.addEventListener("submit", async (event) => {
@@ -225,6 +338,12 @@
       formMessage.textContent = "";
       formMessage.className = "";
       resultPanel.hidden = true;
+      progressEvents.replaceChildren();
+      resultContent.replaceChildren();
+      nextEventIndex = 0;
+      pollingFailures = 0;
+      currentMock = document.querySelector("#mock").checked;
+      runStartedAt = Date.now();
 
       try {
         let response;
@@ -235,24 +354,33 @@
             body: JSON.stringify({
               config: configSelect.value,
               material: materialInput.value,
-              mock: document.querySelector("#mock").checked
+              mock: currentMock
             })
           });
         } catch {
           throw new Error("無法連線至本機伺服器，請確認服務已啟動。");
         }
-        const data = await response.json();
+        let data;
+        try {
+          data = await response.json();
+        } catch {
+          throw new Error("伺服器回應格式錯誤。");
+        }
         if (!response.ok) {
           const message = typeof data.detail === "string" ? data.detail : "請檢查輸入內容。";
           throw new Error(message);
         }
-        renderResult(data);
+        activeJobId = data.job_id;
+        resultPanel.hidden = false;
+        formMessage.textContent = "工作已送出，正在取得進度…";
+        formMessage.className = "muted";
+        schedulePoll(activeJobId);
       } catch (error) {
+        activeJobId = null;
+        stopPolling();
+        restoreSubmitButton();
         formMessage.textContent = "錯誤：" + (error.message || "伺服器執行失敗。");
         formMessage.className = "error";
-      } finally {
-        submitButton.disabled = false;
-        submitButton.textContent = "開始修稿";
       }
     });
 

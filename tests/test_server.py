@@ -1,4 +1,5 @@
 import os
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -12,13 +13,7 @@ class TestServer(unittest.TestCase):
     def setUp(self):
         self.client = TestClient(server.app)
 
-    def test_config_list_contains_essay_yaml(self):
-        response = self.client.get("/api/configs")
-
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json(), ["essay.yaml"])
-
-    def test_mock_run_returns_completed_rounds(self):
+    def _start_mock_job(self):
         response = self.client.post(
             "/api/run",
             json={
@@ -27,15 +22,40 @@ class TestServer(unittest.TestCase):
                 "mock": True,
             },
         )
+        self.assertEqual(response.status_code, 200)
+        job_id = response.json()["job_id"]
+        self.assertRegex(job_id, r"^[0-9a-f]{32}$")
+        return job_id
+
+    def _wait_for_job(self, job_id):
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline:
+            response = self.client.get(f"/api/jobs/{job_id}")
+            self.assertEqual(response.status_code, 200)
+            job = response.json()
+            if job["state"] != "running":
+                return job
+            time.sleep(0.05)
+        self.fail("修稿工作在 10 秒內未結束。")
+
+    def test_config_list_contains_essay_yaml(self):
+        response = self.client.get("/api/configs")
 
         self.assertEqual(response.status_code, 200)
-        data = response.json()
-        self.assertEqual(data["status"], "completed")
-        self.assertIsInstance(data["rounds"], list)
-        self.assertTrue(data["rounds"])
-        self.assertTrue(data["final_draft"])
-        self.assertTrue(data["events"])
-        self.assertIn("char_count", data["rounds"][0])
+        self.assertEqual(response.json(), ["essay.yaml"])
+
+    def test_mock_run_returns_job_id_then_completed_result(self):
+        job_id = self._start_mock_job()
+        job = self._wait_for_job(job_id)
+
+        self.assertEqual(job["state"], "completed")
+        self.assertIsNone(job["error"])
+        self.assertEqual(job["result"]["status"], "completed")
+        self.assertIsInstance(job["result"]["rounds"], list)
+        self.assertTrue(job["result"]["rounds"])
+        self.assertTrue(job["result"]["final_draft"])
+        self.assertTrue(job["events"])
+        self.assertIn("char_count", job["result"]["rounds"][0])
 
     def test_invalid_config_names_return_bad_request(self):
         for config_name in ("../essay.yaml", "essay.json", "missing.yaml"):
@@ -55,7 +75,7 @@ class TestServer(unittest.TestCase):
                 )
                 self.assertEqual(response.status_code, 400)
 
-    def test_non_mock_without_api_key_returns_bad_request(self):
+    def test_non_mock_without_api_key_returns_bad_request_before_job_creation(self):
         with patch.dict(os.environ, {}, clear=True):
             response = self.client.post(
                 "/api/run",
@@ -69,22 +89,42 @@ class TestServer(unittest.TestCase):
         self.assertEqual(response.status_code, 400)
         self.assertIn("GROQ_API_KEY", response.json()["detail"])
 
+    def test_invalid_or_unknown_job_id_returns_not_found(self):
+        for job_id in ("not-a-job-id", "0" * 32):
+            with self.subTest(job_id=job_id):
+                response = self.client.get(f"/api/jobs/{job_id}")
+                self.assertEqual(response.status_code, 404)
+
+    def test_job_store_prunes_oldest_finished_jobs(self):
+        with server.JOBS_LOCK:
+            previous_jobs = server.JOBS.copy()
+            server.JOBS.clear()
+            server.JOBS.update(
+                [
+                    ("1" * 32, {"state": "completed"}),
+                    ("2" * 32, {"state": "error"}),
+                ]
+            )
+
+        try:
+            with patch.object(server, "MAX_JOBS", 2):
+                server._store_running_job("3" * 32)
+                self.assertEqual(list(server.JOBS), ["2" * 32, "3" * 32])
+        finally:
+            with server.JOBS_LOCK:
+                server.JOBS.clear()
+                server.JOBS.update(previous_jobs)
+
     def test_mock_run_does_not_add_output_or_log_files(self):
         output_dir = Path(server.BASE_DIR) / "outputs"
         log_dir = Path(server.BASE_DIR) / "logs"
         outputs_before = {path.name for path in output_dir.iterdir()}
         logs_before = {path.name for path in log_dir.iterdir()}
 
-        response = self.client.post(
-            "/api/run",
-            json={
-                "config": "essay.yaml",
-                "material": "測試素材，完整描述一次課堂專題合作與反思。",
-                "mock": True,
-            },
-        )
+        job_id = self._start_mock_job()
+        job = self._wait_for_job(job_id)
 
-        self.assertEqual(response.status_code, 200)
+        self.assertEqual(job["state"], "completed")
         self.assertEqual({path.name for path in output_dir.iterdir()}, outputs_before)
         self.assertEqual({path.name for path in log_dir.iterdir()}, logs_before)
 
@@ -103,6 +143,24 @@ class TestServer(unittest.TestCase):
             server.RUN_LOCK.release()
 
         self.assertEqual(response.status_code, 429)
+
+    def test_favicon_returns_no_content(self):
+        response = self.client.get("/favicon.ico")
+
+        self.assertEqual(response.status_code, 204)
+
+    def test_unexpected_worker_error_is_generic_and_releases_lock(self):
+        with patch(
+            "server.engine.run_pipeline",
+            side_effect=RuntimeError("GROQ_API_KEY=secret"),
+        ):
+            job_id = self._start_mock_job()
+            job = self._wait_for_job(job_id)
+
+        self.assertEqual(job["state"], "error")
+        self.assertEqual(job["error"], "修稿執行失敗，請稍後再試。")
+        self.assertNotIn("secret", job["error"])
+        self.assertFalse(server.RUN_LOCK.locked())
 
 
 if __name__ == "__main__":

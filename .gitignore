@@ -2,4 +2,7 @@
 .venv/
 __pycache__/
 logs/
-outputs/
+outputs/*
+!outputs/summary.md
+!outputs/analysis.md
+inputs/real1.txt

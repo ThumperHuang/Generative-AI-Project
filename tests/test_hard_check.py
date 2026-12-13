@@ -10,7 +10,7 @@ class TestHardCheck(unittest.TestCase):
         """準備共用的測試規則。"""
         self.base_rules = {
             "min_chars": 400,
-            "max_chars": 800,
+            "max_chars": 1000,
             "min_paragraphs": 4,
             "required_keywords": [],
         }
@@ -28,7 +28,7 @@ class TestHardCheck(unittest.TestCase):
 
     def test_too_many_chars(self):
         """情況 2：字數過多。"""
-        draft = self._make_paragraphs([200, 200, 200, 201])
+        draft = self._make_paragraphs([250, 250, 250, 251])
         issues = hard_check(draft, self.base_rules)
         self.assertEqual(len(issues), 1)
         self.assertIn("字數過多", issues[0])

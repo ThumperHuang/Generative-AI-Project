@@ -6,7 +6,7 @@
 
 專案同時提供單次直接生成的對照組（`baseline.py`）與實驗結果彙整工具（`summarize.py`），方便量化比較多輪修稿迴圈與單次生成的效果差異。
 
-程式連結：[GitHub 公開專案](https://github.com/ThumperHuang/Generative-AI-Project)；網頁連結：[GitHub Pages 靜態版](https://thumperhuang.github.io/Generative-AI-Project/)。
+程式連結：[GitHub 公開專案](https://github.com/ThumperHuang/Generative-AI-Project)；網頁連結：[GitHub Pages 動態版](https://thumperhuang.github.io/Generative-AI-Project/)。
 
 ### 專案目的與目標使用者
 
@@ -141,9 +141,14 @@ python server.py
 
 使用 Mock 模式不需要設定 API 金鑰。啟動後，在瀏覽器開啟 <http://127.0.0.1:8000>；回到 PowerShell 按 `Ctrl+C` 可停止伺服器。
 
-### GitHub Pages 靜態版
+### GitHub Pages 動態版
 
-GitHub Pages 版位於 <https://thumperhuang.github.io/Generative-AI-Project/>，只提供 Mock 流程展示，不會呼叫 AI，也不會連線到本機 `server.py`。此頁面適合展示介面與流程；若需要真實模型執行，請在本機依上方方式啟動 `server.py`。
+GitHub Pages 版位於 <https://thumperhuang.github.io/Generative-AI-Project/>；前端由 GitHub Pages 提供，後端則部署在 Render。頁面可自行勾選 Mock 模式：
+
+- 勾選 Mock：使用固定模擬內容，不呼叫 AI。
+- 取消勾選：呼叫 Render 後端的真實模式；後端需在 Render 環境變數設定 `GROQ_API_KEY`。
+
+Render Blueprint 設定在 `render.yaml`。若尚未建立後端，可由 [Deploy to Render](https://render.com/deploy?repo=https://github.com/ThumperHuang/Generative-AI-Project) 建立服務；首次建立後請在 Render Dashboard 的 Environment 中填入 `GROQ_API_KEY`。後端預設網址為 <https://generative-ai-project-api.onrender.com>，免費方案首次喚醒可能需要等待。
 
 ### 操作流程
 
@@ -184,7 +189,7 @@ Mock 模式只用來測試流程與介面，不會呼叫 AI。它使用固定的
 python -m unittest discover -s tests -v
 ```
 
-本次執行結果為 **40 項測試通過**。
+本次執行結果為 **42 項測試通過**。
 
 ---
 
@@ -196,24 +201,24 @@ python -m unittest discover -s tests -v
 - 為避免審稿模型只依自身稿件打分，審稿時同時傳入大綱、原始素材與當輪稿件，並要求先列出引用原文的缺點再給分。
 - 為避免只靠 AI 分數放水，加入字數、段落數與必要關鍵字等程式化硬規則；只有平均分數達標且硬規則全過才算通過。
 - 本機網頁版採用背景工作與輪詢，避免同步請求長時間占住 HTTP 連線；工作紀錄則限制為最近 20 筆。
-- GitHub Pages 只能提供靜態內容，因此 Pages 版只展示固定 Mock 流程；真實模型執行仍由本機 `server.py` 處理。
+- GitHub Pages 只能提供靜態前端，因此 Pages 版透過 CORS 連線到 Render FastAPI 後端；真實模式的金鑰只存在 Render 環境變數。
 
 ### 最終成果
 
 - 本機 `server.py` 提供設定檔清單、背景執行、進度輪詢與錯誤處理；前端可顯示每輪分數、缺點、建議與最終稿。
-- GitHub Pages 靜態版可直接開啟：<https://thumperhuang.github.io/Generative-AI-Project/>。
-- 專案完整測試為 **40 項通過**；真實 API 實驗共 10 筆，迴圈組 5 筆全部通過，對照組 5 筆全部未通過。
+- GitHub Pages 動態版可直接開啟：<https://thumperhuang.github.io/Generative-AI-Project/>，並可切換 Mock/真實模式。
+- 專案完整測試為 **42 項通過**；真實 API 實驗共 10 筆，迴圈組 5 筆全部通過，對照組 5 筆全部未通過。
 
 ### 文字與操作畫面
 
-可先開啟 [GitHub Pages 靜態版](https://thumperhuang.github.io/Generative-AI-Project/)查看介面；操作時可截取「貼上素材、開始修稿、即時進度、每輪分數表、最終稿與複製」畫面。此頁面只展示固定 Mock 流程，不會依素材產生內容。
+可先開啟 [GitHub Pages 動態版](https://thumperhuang.github.io/Generative-AI-Project/)查看介面；勾選 Mock 可測試固定流程，取消勾選可使用 Render 真實模式。操作時可截取「貼上素材、開始修稿、即時進度、每輪分數表、最終稿與複製」畫面。
 
-![GitHub Pages 靜態版操作畫面](https://image.thum.io/get/width/1200/crop/800/noanimate/https://thumperhuang.github.io/Generative-AI-Project/)
+![GitHub Pages 動態版操作畫面](https://image.thum.io/get/width/1200/crop/800/noanimate/https://thumperhuang.github.io/Generative-AI-Project/)
 
 ### 反思與限制
 
 - 真實模式仍受模型輸出與字數控制能力影響，可能出現細節弱化或分數波動。
-- Pages 版不能執行 Python、讀取環境變數或呼叫 Groq，因此不能替代本機真實模式。
+- Pages 版只能提供前端；Python 與 Groq 呼叫由 Render 後端執行，後端金鑰不會傳到瀏覽器。
 - 本機網頁版只適合單人使用，工作紀錄存在記憶體，伺服器重啟後會消失。
 - 未來可增加可切換的模型設定、更多輸入情境測試，以及更完整的操作截圖。
 

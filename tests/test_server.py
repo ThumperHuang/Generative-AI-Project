@@ -44,6 +44,22 @@ class TestServer(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json(), ["essay.yaml"])
 
+    def test_pages_origin_can_preflight_run_request(self):
+        response = self.client.options(
+            "/api/run",
+            headers={
+                "Origin": "https://thumperhuang.github.io",
+                "Access-Control-Request-Method": "POST",
+                "Access-Control-Request-Headers": "content-type",
+            },
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            response.headers["access-control-Allow-origin"],
+            "https://thumperhuang.github.io",
+        )
+
     def test_mock_run_returns_job_id_then_completed_result(self):
         job_id = self._start_mock_job()
         job = self._wait_for_job(job_id)
@@ -148,6 +164,18 @@ class TestServer(unittest.TestCase):
         response = self.client.get("/favicon.ico")
 
         self.assertEqual(response.status_code, 204)
+
+    def test_pages_ui_has_backend_url_and_selectable_mock_mode(self):
+        html = (Path(server.BASE_DIR) / "docs" / "index.html").read_text(
+            encoding="utf-8"
+        )
+
+        self.assertIn(
+            'const API_BASE = "https://generative-ai-project-api.onrender.com";',
+            html,
+        )
+        self.assertIn('id="mock" name="mock" type="checkbox" checked', html)
+        self.assertNotIn('id="mock" name="mock" type="checkbox" checked disabled', html)
 
     def test_unexpected_worker_error_is_generic_and_releases_lock(self):
         with patch(

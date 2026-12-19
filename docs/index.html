@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>修稿小助手｜GitHub Pages 示範版</title>
+  <title>修稿小助手｜GitHub Pages 動態版</title>
   <style>
     :root {
       color-scheme: light;
@@ -70,7 +70,7 @@
 <body>
   <main>
     <h1>修稿小助手</h1>
-    <p class="muted">GitHub Pages 靜態示範版：只執行固定 Mock 流程，不呼叫 AI。</p>
+    <p class="muted">GitHub Pages 動態版：可切換 Mock 或真實模式，後端由 Render 提供。</p>
 
     <form id="run-form" class="panel">
       <label for="config">設定檔</label>
@@ -84,7 +84,7 @@
       <p class="muted"><span id="char-count">0</span> / 5000 字</p>
 
       <div class="mock-option">
-        <input id="mock" name="mock" type="checkbox" checked disabled>
+        <input id="mock" name="mock" type="checkbox" checked>
         <label for="mock">使用 Mock 模式</label>
       </div>
       <p class="muted">Mock 只用來測試流程，不會依素材產生內容。</p>
@@ -101,6 +101,8 @@
   </main>
 
   <script>
+    const API_BASE = "https://generative-ai-project-api.onrender.com";
+    const configSelect = document.querySelector("#config");
     const form = document.querySelector("#run-form");
     const submitButton = document.querySelector("#submit-button");
     const formMessage = document.querySelector("#form-message");
@@ -108,56 +110,12 @@
     const resultContent = document.querySelector("#result-content");
     const progressEvents = document.querySelector("#progress-events");
     const materialInput = document.querySelector("#material");
-
-    const mockEvents = [
-      ["material_check", { stage: 1 }],
-      ["planning", { stage: 2 }],
-      ["drafting", { stage: 3, round: 0 }],
-      ["reviewing", { stage: 4, round: 0 }],
-      ["review_result", { round: 0, average_score: 3.0 }],
-      ["revision", { round: 0, next_round: 1 }],
-      ["reviewing", { stage: 4, round: 1 }],
-      ["review_result", { round: 1, average_score: 3.5 }],
-      ["revision", { round: 1, next_round: 2 }],
-      ["reviewing", { stage: 4, round: 2 }],
-      ["review_result", { round: 2, average_score: 4.25 }],
-      ["round_passed", { round: 2 }],
-      ["completed", { stage: 5, saved: false }]
-    ];
-
-    const mockRounds = [
-      {
-        scores: { specificity: 3, sincerity: 3, structure: 3, tone: 3 },
-        average_score: 3.0,
-        weaknesses: ["示範缺點：固定 Mock 內容不依素材產生。"],
-        suggestions: ["示範建議：請在本機真實模式輸入自己的素材。"],
-        hard_issues: [],
-        char_count: 520
-      },
-      {
-        scores: { specificity: 4, sincerity: 3, structure: 4, tone: 3 },
-        average_score: 3.5,
-        weaknesses: ["示範缺點：此頁面只展示流程。"],
-        suggestions: ["示範建議：真實模式才會分析素材。"],
-        hard_issues: [],
-        char_count: 560
-      },
-      {
-        scores: { specificity: 4, sincerity: 4, structure: 4, tone: 5 },
-        average_score: 4.25,
-        weaknesses: ["示範缺點：內容固定，不會引用你的素材。"],
-        suggestions: ["示範建議：本機真實模式可產生實際修稿。"],
-        hard_issues: [],
-        char_count: 600
-      }
-    ];
-
-    const mockDraft = [
-      "這是一段固定的 Mock 示範稿件。",
-      "它只用來展示 GitHub Pages 上的介面、進度事件與每輪審稿表格。",
-      "貼上的素材不會影響這段內容，也不會呼叫任何 AI 服務。",
-      "若要處理自己的素材，請在本機啟動 server.py 並使用真實模式。"
-    ].join("\n\n");
+    let activeJobId = null;
+    let pollingTimer = null;
+    let pollingFailures = 0;
+    let nextEventIndex = 0;
+    let runStartedAt = 0;
+    let currentMock = true;
 
     function addText(parent, tag, text, className) {
       const element = document.createElement(tag);
@@ -174,9 +132,51 @@
       parent.appendChild(list);
     }
 
-    function renderResult() {
+    async function loadConfigs() {
+      try {
+        const response = await fetch(API_BASE + "/api/configs");
+        if (!response.ok) throw new Error("無法載入設定檔清單。");
+        const names = await response.json();
+        configSelect.replaceChildren();
+        for (const name of names) {
+          const option = document.createElement("option");
+          option.value = name;
+          option.textContent = name;
+          configSelect.appendChild(option);
+        }
+      } catch {
+        formMessage.textContent = "錯誤：無法連線至 Render 後端，請稍後再試。";
+        formMessage.className = "error";
+      }
+    }
+
+    function showProgressEvents(events) {
+      while (nextEventIndex < events.length) {
+        const item = events[nextEventIndex];
+        addText(
+          progressEvents,
+          "li",
+          String(item.event || "") + "：" + JSON.stringify(item.info || {})
+        );
+        nextEventIndex += 1;
+      }
+    }
+
+    function renderResult(data) {
       resultContent.replaceChildren();
-      addText(resultContent, "p", "修稿通過", "pass");
+      if (data.status === "insufficient_material") {
+        addText(resultContent, "p", "素材資訊不足，請補充以下內容。", "error");
+        addStringList(resultContent, "追問問題", data.questions);
+        return;
+      }
+
+      addText(
+        resultContent,
+        "p",
+        data.passed ? "修稿通過" : "修稿未通過",
+        data.passed ? "pass" : "error"
+      );
+      if (data.fail_reason) addText(resultContent, "p", data.fail_reason);
       const heading = document.createElement("div");
       heading.style.display = "flex";
       heading.style.alignItems = "center";
@@ -186,7 +186,7 @@
       copyButton.type = "button";
       copyButton.addEventListener("click", async () => {
         try {
-          await navigator.clipboard.writeText(mockDraft);
+          await navigator.clipboard.writeText(data.final_draft || "");
           copyButton.textContent = "已複製";
         } catch {
           formMessage.textContent = "複製失敗，請確認瀏覽器剪貼簿權限。";
@@ -194,10 +194,10 @@
         }
       });
       resultContent.appendChild(heading);
-      addText(resultContent, "pre", mockDraft);
+      addText(resultContent, "pre", data.final_draft);
 
       addText(resultContent, "h3", "每輪審稿");
-      for (const [index, round] of mockRounds.entries()) {
+      for (const [index, round] of (data.rounds || []).entries()) {
         const section = document.createElement("section");
         section.className = "round";
         addText(section, "h3", "第 " + index + " 輪");
@@ -212,7 +212,7 @@
         for (const [label, key] of dimensions) {
           const row = document.createElement("tr");
           addText(row, "th", label);
-          addText(row, "td", round.scores[key]);
+          addText(row, "td", round.scores ? round.scores[key] : "");
           body.appendChild(row);
         }
         for (const [label, value] of [
@@ -233,33 +233,128 @@
       }
     }
 
-    async function runMockDemo() {
-      submitButton.disabled = true;
-      submitButton.textContent = "處理中…";
-      formMessage.textContent = "";
-      formMessage.className = "";
-      resultPanel.hidden = false;
-      progressEvents.replaceChildren();
-      resultContent.replaceChildren();
-
-      for (const [event, info] of mockEvents) {
-        await new Promise(resolve => setTimeout(resolve, 250));
-        addText(progressEvents, "li", event + "：" + JSON.stringify(info));
+    function stopPolling() {
+      if (pollingTimer !== null) {
+        clearTimeout(pollingTimer);
+        pollingTimer = null;
       }
+    }
 
-      renderResult();
+    function restoreSubmitButton() {
       submitButton.disabled = false;
       submitButton.textContent = "開始修稿";
+    }
+
+    function schedulePoll(jobId) {
+      pollingTimer = setTimeout(() => pollJob(jobId), 1000);
+    }
+
+    async function pollJob(jobId) {
+      if (activeJobId !== jobId) return;
+      try {
+        const response = await fetch(API_BASE + "/api/jobs/" + encodeURIComponent(jobId));
+        if (!response.ok) throw new Error("無法取得修稿進度。");
+        const job = await response.json();
+        pollingFailures = 0;
+        showProgressEvents(job.events || []);
+
+        if (!currentMock && Date.now() - runStartedAt > 20000) {
+          formMessage.textContent = "真實模式需要一到兩分鐘，請稍候";
+          formMessage.className = "muted";
+        }
+
+        if (job.state === "completed") {
+          activeJobId = null;
+          stopPolling();
+          restoreSubmitButton();
+          formMessage.textContent = "";
+          formMessage.className = "";
+          renderResult(job.result || {});
+          return;
+        }
+        if (job.state === "error") {
+          activeJobId = null;
+          stopPolling();
+          restoreSubmitButton();
+          formMessage.textContent = "錯誤：" + (job.error || "修稿執行失敗。");
+          formMessage.className = "error";
+          return;
+        }
+      } catch {
+        pollingFailures += 1;
+        if (pollingFailures >= 5) {
+          activeJobId = null;
+          stopPolling();
+          restoreSubmitButton();
+          formMessage.textContent = "連續 5 次無法取得修稿進度，已停止查詢。";
+          formMessage.className = "error";
+          return;
+        }
+        formMessage.textContent = "進度查詢暫時失敗，將重試。";
+        formMessage.className = "error";
+      }
+      if (activeJobId === jobId) schedulePoll(jobId);
     }
 
     materialInput.addEventListener("input", () => {
       document.querySelector("#char-count").textContent = materialInput.value.length;
     });
 
-    form.addEventListener("submit", event => {
+    form.addEventListener("submit", async event => {
       event.preventDefault();
-      runMockDemo();
+      submitButton.disabled = true;
+      submitButton.textContent = "處理中…";
+      formMessage.textContent = "";
+      formMessage.className = "";
+      resultPanel.hidden = true;
+      progressEvents.replaceChildren();
+      resultContent.replaceChildren();
+      nextEventIndex = 0;
+      pollingFailures = 0;
+      currentMock = document.querySelector("#mock").checked;
+      runStartedAt = Date.now();
+
+      try {
+        const response = await fetch(API_BASE + "/api/run", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            config: configSelect.value,
+            material: materialInput.value,
+            mock: currentMock
+          })
+        });
+        let data;
+        try {
+          data = await response.json();
+        } catch {
+          throw new Error("伺服器回應格式錯誤。");
+        }
+        if (!response.ok) {
+          throw new Error(
+            typeof data.detail === "string" ? data.detail : "請檢查輸入內容。"
+          );
+        }
+        activeJobId = data.job_id;
+        resultPanel.hidden = false;
+        formMessage.textContent = "工作已送出，正在取得進度…";
+        formMessage.className = "muted";
+        schedulePoll(activeJobId);
+      } catch (error) {
+        activeJobId = null;
+        stopPolling();
+        restoreSubmitButton();
+        formMessage.textContent = "錯誤：" + (error.message || "無法連線至後端。");
+        formMessage.className = "error";
+      }
     });
+
+    window.addEventListener("pagehide", () => {
+      activeJobId = null;
+      stopPolling();
+    });
+
+    loadConfigs();
   </script>
 </body>
 </html>

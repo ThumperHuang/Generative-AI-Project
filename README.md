@@ -8,6 +8,11 @@
 
 程式連結：[GitHub 公開專案](https://github.com/ThumperHuang/Generative-AI-Project)；網頁連結：[GitHub Pages 動態版](https://thumperhuang.github.io/Generative-AI-Project/)。
 
+### 專案簡報
+
+- [可翻頁 HTML 簡報](slides/index.html)：支援方向鍵、上一頁／下一頁與 PDF 匯出。
+- [1920×1080 PDF 簡報](slides/project-deck.pdf)：包含專案目標、模型、流程、實作連結、操作截圖、實驗結果與反思。
+
 ### 專案目的與目標使用者
 
 本專案希望協助需要撰寫個人化文書的學生或申請者，把零散的經歷素材整理成具體、真誠且符合字數與段落要求的文章。主要目標不是一次生成完美文章，而是讓「素材檢查、規劃、擬稿、審稿、修改」變成可觀察、可重複的流程，並透過硬規則與對照組評估多輪修稿是否確實優於單次直寫。

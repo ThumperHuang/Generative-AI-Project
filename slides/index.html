@@ -1,0 +1,572 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>修稿小助手｜專案簡報</title>
+  <style>
+    :root {
+      --ink: #14372d;
+      --muted: #587067;
+      --green: #1f7656;
+      --mint: #dceee6;
+      --cream: #f6f3ea;
+      --orange: #e99b3d;
+      --red: #c04b47;
+      --white: #fff;
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; background: #101a17; font-family: "Segoe UI", "Noto Sans TC", "Microsoft JhengHei", sans-serif; }
+    body { overflow-x: hidden; }
+    .deck { width: 1920px; margin: 0 auto; background: #101a17; }
+    .slide {
+      width: 1920px;
+      height: 1080px;
+      position: relative;
+      overflow: hidden;
+      background: var(--cream);
+      color: var(--ink);
+      page-break-after: always;
+      break-after: page;
+    }
+    .slide::after {
+      content: "";
+      position: absolute;
+      width: 420px;
+      height: 420px;
+      right: -180px;
+      bottom: -210px;
+      border: 76px solid rgba(31,118,86,.12);
+      border-radius: 50%;
+    }
+    .slide.dark { background: #173d32; color: #fff; }
+    .slide.dark::after { border-color: rgba(255,255,255,.10); }
+    .slide-title {
+      position: absolute;
+      left: 110px;
+      top: 78px;
+      width: 1700px;
+      font-size: 58px;
+      line-height: 1.1;
+      margin: 0;
+      letter-spacing: .02em;
+    }
+    .slide-title small {
+      display: block;
+      margin-top: 16px;
+      color: var(--muted);
+      font-size: 26px;
+      font-weight: 500;
+      letter-spacing: .04em;
+    }
+    .slide.dark .slide-title small { color: #bad6ca; }
+    .page-no {
+      position: absolute;
+      right: 84px;
+      bottom: 52px;
+      font-size: 24px;
+      color: var(--muted);
+      z-index: 2;
+    }
+    .slide.dark .page-no { color: #bad6ca; }
+    .content { position: absolute; left: 110px; top: 206px; width: 1700px; height: 740px; }
+    .kicker {
+      display: inline-block;
+      padding: 9px 18px;
+      border-radius: 999px;
+      background: var(--mint);
+      color: var(--green);
+      font-size: 23px;
+      font-weight: 700;
+      margin-bottom: 24px;
+    }
+    .lead { font-size: 40px; line-height: 1.45; margin: 0; }
+    .body { font-size: 28px; line-height: 1.55; }
+    .muted { color: var(--muted); }
+    .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 42px; }
+    .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 28px; }
+    .card {
+      background: #fff;
+      border: 1px solid #dce7e1;
+      border-radius: 26px;
+      padding: 34px;
+      box-shadow: 0 14px 30px rgba(20,55,45,.08);
+    }
+    .dark .card { background: rgba(255,255,255,.10); border-color: rgba(255,255,255,.16); box-shadow: none; }
+    .card h3 { margin: 0 0 18px; font-size: 34px; }
+    .card p, .card li { font-size: 25px; line-height: 1.5; }
+    .card ul { margin: 12px 0 0; padding-left: 32px; }
+    .metric {
+      background: #fff;
+      border-radius: 24px;
+      padding: 26px 30px;
+      text-align: center;
+      border: 1px solid #dce7e1;
+    }
+    .metric strong { display: block; color: var(--green); font-size: 64px; line-height: 1; }
+    .metric span { display: block; margin-top: 12px; color: var(--muted); font-size: 25px; }
+    .flow { display: flex; align-items: center; gap: 17px; }
+    .flow-step {
+      flex: 1;
+      min-height: 210px;
+      background: #fff;
+      border: 2px solid #bad9cd;
+      border-radius: 24px;
+      padding: 25px;
+      font-size: 24px;
+      line-height: 1.45;
+      position: relative;
+    }
+    .flow-step b { display: block; color: var(--green); font-size: 30px; margin-bottom: 12px; }
+    .arrow { color: var(--orange); font-size: 46px; font-weight: 900; }
+    .screenshot {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      object-position: top center;
+      border: 1px solid #ccd9d3;
+      border-radius: 18px;
+      background: #fff;
+      box-shadow: 0 18px 35px rgba(20,55,45,.12);
+    }
+    .shot-wrap {
+      width: 100%;
+      height: 100%;
+      border-radius: 18px;
+      overflow: hidden;
+      background: #fff;
+      border: 1px solid #ccd9d3;
+    }
+    .shot-wrap .screenshot { border: 0; border-radius: 0; }
+    .tag {
+      display: inline-block;
+      margin: 7px 8px 7px 0;
+      padding: 8px 14px;
+      border-radius: 999px;
+      background: var(--mint);
+      color: var(--green);
+      font-size: 21px;
+      font-weight: 700;
+    }
+    .link {
+      color: #156346;
+      text-decoration: none;
+      border-bottom: 2px solid #78b89f;
+      font-weight: 700;
+    }
+    .dark .link { color: #d8f5e9; border-color: #97cfbc; }
+    .quote {
+      border-left: 8px solid var(--orange);
+      padding: 18px 26px;
+      background: rgba(233,155,61,.10);
+      font-size: 27px;
+      line-height: 1.5;
+      margin: 22px 0;
+    }
+    .status { display: inline-block; border-radius: 999px; padding: 7px 14px; font-weight: 800; font-size: 22px; }
+    .pass { background: #dceee6; color: #176342; }
+    .fail { background: #f5dddd; color: #9e3533; }
+    .table { width: 100%; border-collapse: collapse; font-size: 25px; background: #fff; }
+    .table th, .table td { padding: 18px 22px; border-bottom: 1px solid #dce7e1; text-align: left; }
+    .table td { color: var(--ink); }
+    .table th { background: #e5f0eb; color: var(--green); }
+    .bar { height: 28px; border-radius: 999px; background: #dce7e1; overflow: hidden; }
+    .bar > i { display: block; height: 100%; background: var(--green); }
+    .bar.orange > i { background: var(--orange); }
+    .nav {
+      position: fixed;
+      left: 24px;
+      bottom: 24px;
+      z-index: 99;
+      display: flex;
+      gap: 10px;
+      background: rgba(16,26,23,.78);
+      padding: 10px;
+      border-radius: 14px;
+    }
+    .nav button {
+      border: 0;
+      border-radius: 9px;
+      padding: 10px 16px;
+      font: inherit;
+      font-size: 18px;
+      cursor: pointer;
+      background: #fff;
+      color: #173d32;
+      font-weight: 700;
+    }
+    .cover-grid { display: grid; grid-template-columns: 1.15fr .85fr; gap: 70px; height: 100%; padding: 92px 110px 76px; align-items: center; }
+    .cover h1 { font-size: 94px; line-height: 1.05; margin: 0 0 24px; }
+    .cover .sub { font-size: 34px; line-height: 1.45; color: #bad6ca; margin-bottom: 34px; }
+    .cover .meta { font-size: 26px; line-height: 1.7; color: #d7e9e1; }
+    .yt-card { background: #fff; border-radius: 28px; padding: 24px; color: var(--ink); box-shadow: 0 24px 60px rgba(0,0,0,.25); }
+    .yt-card img { width: 100%; display: block; border-radius: 18px; }
+    .yt-card p { font-size: 25px; line-height: 1.45; margin: 18px 4px 8px; }
+    .yt-card a { font-size: 24px; }
+    .final-links { display: flex; gap: 22px; margin-top: 30px; flex-wrap: wrap; }
+    .pill-link { background: #fff; color: var(--green); border-radius: 999px; padding: 16px 24px; text-decoration: none; font-size: 24px; font-weight: 800; }
+    @media screen {
+      .deck { transform-origin: top center; }
+    }
+    @media print {
+      html, body { background: #fff; }
+      .deck { width: 1920px; margin: 0; }
+      .slide { width: 1920px; height: 1080px; margin: 0; box-shadow: none; }
+      .nav { display: none !important; }
+      @page { size: 1920px 1080px; margin: 0; }
+    }
+  </style>
+</head>
+<body>
+  <div class="nav" aria-label="簡報控制">
+    <button id="prev">← 上一頁</button>
+    <button id="next">下一頁 →</button>
+    <button id="export">匯出 PDF</button>
+  </div>
+  <main class="deck" id="deck">
+    <section class="slide dark cover">
+      <div class="cover-grid">
+        <div>
+          <div class="kicker">GENERATIVE AI FINAL PROJECT</div>
+          <h1>修稿小助手</h1>
+          <div class="sub">以「擬稿 → 審稿 → 判斷 → 退回修改」打造可觀察、可重複的個人化文書修稿迴圈</div>
+          <div class="meta">生成式 AI：文字與圖像生成的原理與實務｜期末專案<br>未使用 Colab，實作程式與成果均已上傳至 GitHub</div>
+        </div>
+        <div class="yt-card">
+          <img src="assets/youtube-thumbnail.jpg" alt="YouTube 專案介紹影片縮圖">
+          <p>三分鐘內專案介紹影片</p>
+          <a class="link" href="https://youtu.be/AWUNKD5gI5c" target="_blank" rel="noreferrer">https://youtu.be/AWUNKD5gI5c</a>
+        </div>
+      </div>
+    </section>
+
+    <section class="slide">
+      <h2 class="slide-title">一、專案目的與目標使用者 <small>從「一次生成」走向「可驗證的修稿流程」</small></h2>
+      <div class="content grid2">
+        <div>
+          <div class="kicker">核心問題</div>
+          <p class="lead">學生或申請者有很多零散經歷，但很難把素材整理成「具體、真誠、符合字數與段落」的個人化文書。</p>
+          <div class="quote">目標不是一次生成完美文章，而是讓素材檢查、規劃、擬稿、審稿與修改變成可觀察、可重複的流程。</div>
+        </div>
+        <div class="grid2" style="grid-template-columns:1fr 1fr">
+          <div class="card"><h3>目標使用者</h3><p>需要撰寫申請文書的學生、營隊申請者與個人化文書初學者。</p></div>
+          <div class="card"><h3>想解決的問題</h3><p>素材散亂、單次直寫容易超長、內容空泛、模型會自行補充不存在的事實。</p></div>
+          <div class="card"><h3>實用性</h3><p>提供進度、每輪分數、缺點、建議與最終稿；可直接用網頁操作。</p></div>
+          <div class="card"><h3>創新切入</h3><p>同一套引擎搭配「獨立審稿 + 確定性硬規則 + 對照組」評估效果。</p></div>
+        </div>
+      </div>
+      <div class="page-no">02 / 15</div>
+    </section>
+
+    <section class="slide">
+      <h2 class="slide-title">二、使用的模型 <small>擬稿與審稿分離，降低同一模型自評偏高</small></h2>
+      <div class="content grid2">
+        <div class="card" style="padding:44px">
+          <div class="kicker">DRAFT MODEL</div>
+          <h3 style="font-size:46px">qwen/qwen3.8-27b</h3>
+          <p class="body">負責規劃、擬稿與修改；temperature = 0.7，保留適度創造性。</p>
+          <div class="tag">規劃大綱</div><div class="tag">撰寫初稿</div><div class="tag">退回修改</div>
+        </div>
+        <div class="card" style="padding:44px">
+          <div class="kicker">REVIEW MODEL</div>
+          <h3 style="font-size:46px">openai/gpt-oss-120b</h3>
+          <p class="body">負責素材檢查與獨立審稿；temperature = 0.2，要求引用原文、先列缺點再打分。</p>
+          <div class="tag">素材充分性</div><div class="tag">事實核對</div><div class="tag">四項評分</div>
+        </div>
+        <div class="card" style="grid-column:1 / span 2">
+          <p class="body"><b>為什麼要分開？</b> 若由同一模型自己生成又自己評分，容易自我美化；分離模型可提高審稿獨立性，再由程式化硬規則作第二道關卡。</p>
+        </div>
+      </div>
+      <div class="page-no">03 / 15</div>
+    </section>
+
+    <section class="slide dark">
+      <h2 class="slide-title">三、系統架構 <small>引擎固定，只換 YAML 設定即可處理不同任務</small></h2>
+      <div class="content">
+        <div class="flow">
+          <div class="flow-step"><b>01 素材檢查</b>判斷是否有兩件以上具體經歷、申請目的與重點。</div><div class="arrow">→</div>
+          <div class="flow-step"><b>02 規劃大綴</b>四段式大綱，明確標示使用哪些素材事實。</div><div class="arrow">→</div>
+          <div class="flow-step"><b>03 撰寫初稿</b>依大綱與素材生成第 0 輪文書。</div><div class="arrow">→</div>
+          <div class="flow-step"><b>04 審稿判斷</b>AI 軟規則 + 程式硬規則；未達標即退回修改。</div>
+        </div>
+        <div class="grid3" style="margin-top:42px">
+          <div class="card"><h3>engine.py</h3><p>通用修稿迴圈引擎，負責完整流程與進度事件。</p></div>
+          <div class="card"><h3>baseline.py</h3><p>同素材、同模型、只單次直寫，作公平對照組。</p></div>
+          <div class="card"><h3>server.py + web</h3><p>背景工作、輪詢進度、結果顯示與複製；支援 Mock / 真實模式。</p></div>
+        </div>
+      </div>
+      <div class="page-no">04 / 15</div>
+    </section>
+
+    <section class="slide">
+      <h2 class="slide-title">四、核心流程：從素材到最終稿 <small>每一輪都留下分數、缺點、建議與硬規則問題</small></h2>
+      <div class="content grid2">
+        <div class="card" style="padding:42px">
+          <h3>修稿迴圈（Loop）</h3>
+          <ol class="body">
+            <li>素材檢查：足夠才進入後續。</li>
+            <li>規劃：四段式大綱、不得新增事實。</li>
+            <li>擬稿：第 0 輪；目標 550～650 字。</li>
+            <li>獨立審稿：對照原始素材與大綱。</li>
+            <li>判斷：平均分 ≥ 4.0 且硬規則全過。</li>
+            <li>未達標：附上問題與建議，最多修改 3 次。</li>
+          </ol>
+        </div>
+        <div class="card" style="padding:42px">
+          <h3>對照組（Baseline）</h3>
+          <ol class="body">
+            <li>使用相同素材與 draft_model。</li>
+            <li>只呼叫一次直接生成，不規劃、不修改。</li>
+            <li>用完全相同的硬規則與獨立 review 評分。</li>
+            <li>結果可公平比較「單次直寫」與「多輪修稿」。</li>
+          </ol>
+          <div class="quote">公平比較的關鍵：素材、模型、審稿提示詞與門檻都相同，只改「是否進入修稿迴圈」。</div>
+        </div>
+      </div>
+      <div class="page-no">05 / 15</div>
+    </section>
+
+    <section class="slide">
+      <h2 class="slide-title">五、兩層把關：AI 審稿 + 程式硬規則 <small>避免只靠模型分數放水，也避免事實編造</small></h2>
+      <div class="content grid2">
+        <div class="card">
+          <div class="kicker">SOFT RULES｜AI 審稿</div>
+          <h3>獨立審稿請求</h3>
+          <ul class="body">
+            <li>同時傳入大綱、原始素材與當輪稿件。</li>
+            <li>不帶入擬稿或先前修改的對話歷史。</li>
+            <li>至少列出 3 個缺點，每項引用稿件原文。</li>
+            <li>若疑似編造，specificity 不得高於 3 分。</li>
+          </ul>
+        </div>
+        <div class="card">
+          <div class="kicker">HARD RULES｜程式檢查</div>
+          <h3>確定性門檻</h3>
+          <ul class="body">
+            <li>字數：400～1000（去除空白字元）。</li>
+            <li>段落：至少 4 段（以空行分段）。</li>
+            <li>必要關鍵字：可由 YAML 設定。</li>
+            <li>通過條件：平均分 ≥ 4.0 且硬規則全過。</li>
+          </ul>
+        </div>
+        <div class="card" style="grid-column:1 / span 2">
+          <p class="body"><b>反覆修改的證據：</b>在案例 <code>essay_20261213_213313</code> 中，第 1 輪曾出現「即時診斷錯誤代碼」「每週交流會」「個別學員進度追蹤表」；獨立審稿攔截後，第 2 輪全部移除並補回原素材細節。</p>
+        </div>
+      </div>
+      <div class="page-no">06 / 15</div>
+    </section>
+
+    <section class="slide dark">
+      <h2 class="slide-title">六、可直接開啟的網頁成果 <small>GitHub Pages 靜態前端 + Render FastAPI 後端</small></h2>
+      <div class="content grid2" style="grid-template-columns:1.15fr .85fr">
+        <div class="shot-wrap"><img class="screenshot" src="assets/project-page-focus.png" alt="GitHub Pages 動態版操作介面重點截圖"></div>
+        <div>
+          <div class="card">
+            <h3>操作介面重點</h3>
+            <ul class="body">
+              <li>選擇 essay.yaml 設定檔。</li>
+              <li>貼上素材（最多 5000 字）。</li>
+              <li>切換 Mock / 真實模式。</li>
+              <li>背景執行並每秒輪詢進度。</li>
+              <li>顯示每輪分數、缺點、建議與最終稿。</li>
+            </ul>
+          </div>
+          <div class="card" style="margin-top:28px">
+            <h3>實作連結</h3>
+            <p class="body"><a class="link" href="https://thumperhuang.github.io/Generative-AI-Project/" target="_blank" rel="noreferrer">GitHub Pages 動態版</a></p>
+            <p class="body"><a class="link" href="https://generative-ai-project-api.onrender.com" target="_blank" rel="noreferrer">Render API 後端</a></p>
+          </div>
+        </div>
+      </div>
+      <div class="page-no">07 / 15</div>
+    </section>
+
+    <section class="slide">
+      <h2 class="slide-title">七、GitHub 公開專案與程式連結 <small>程式、README、測試與結果均已上傳 GitHub</small></h2>
+      <div class="content grid2" style="grid-template-columns:1.15fr .85fr">
+        <div class="shot-wrap"><img class="screenshot" src="assets/github-repo-focus.png" alt="GitHub 公開專案頁面重點截圖"></div>
+        <div>
+          <div class="card">
+            <h3>公開權限已確認</h3>
+            <p class="body">專案為公開 Repository，可直接查看 README、原始碼、設定檔、測試與實驗紀錄。</p>
+            <p class="body"><a class="link" href="https://github.com/ThumperHuang/Generative-AI-Project" target="_blank" rel="noreferrer">GitHub 公開專案</a></p>
+          </div>
+          <div class="card" style="margin-top:28px">
+            <h3>主要檔案</h3>
+            <p class="body"><code>engine.py</code> 修稿引擎<br><code>baseline.py</code> 對照組<br><code>server.py</code> API 服務<br><code>summarize.py</code> 實驗彙整<br><code>tests/</code> 42 項測試</p>
+          </div>
+        </div>
+      </div>
+      <div class="page-no">08 / 15</div>
+    </section>
+
+    <section class="slide">
+      <h2 class="slide-title">八、生成式 AI 使用處與理解後的說明 <small>專案中所有模型呼叫都集中在 call_llm()，Prompt 與結果可稽核</small></h2>
+      <div class="content grid2" style="grid-template-columns:1fr 1fr">
+        <div class="shot-wrap"><img class="screenshot" src="assets/prompt-config-focus.png" alt="essay.yaml Prompt 設定重點截圖"></div>
+        <div>
+          <div class="card">
+            <h3>我有請 AI 幫忙的地方</h3>
+            <ul class="body">
+              <li>規劃四段式大綱。</li>
+              <li>依素材撰寫初稿與修改稿。</li>
+              <li>獨立審稿：引用原文、列缺點、打分。</li>
+              <li>本簡報由 Copilot SDK in VS Code 協助建立 HTML 與 PDF。</li>
+            </ul>
+          </div>
+          <div class="card" style="margin-top:28px">
+            <h3>理解後的控制方式</h3>
+            <p class="body">AI 不是單點決策：Prompt 明確禁止編造；模型產出再由程式硬規則檢查；審稿模型與擬稿模型分離；最終結果留有每輪紀錄。</p>
+          </div>
+        </div>
+      </div>
+      <div class="page-no">09 / 15</div>
+    </section>
+
+    <section class="slide dark">
+      <h2 class="slide-title">九、生成結果與操作介面證據 <small>除了生成後原文，也保留 Prompt、設定與實際生成結果畫面</small></h2>
+      <div class="content grid2" style="grid-template-columns:1.12fr .88fr">
+        <div class="shot-wrap"><img class="screenshot" src="assets/generated-output.png" alt="最終生成文書原文截圖"></div>
+        <div>
+          <div class="card">
+            <h3>生成後的原文</h3>
+            <p class="body">此為 <code>essay_20261213_213313.md</code> 的最終稿，從素材中保留兩年經歷、隊輔角色、人數與成果。</p>
+          </div>
+          <div class="card" style="margin-top:28px">
+            <h3>為何可以佐證</h3>
+            <p class="body">左側截圖是實際生成結果檔案；上一頁截圖是 <code>essay.yaml</code> 的操作／Prompt 設定；網頁截圖則呈現實際操作介面。</p>
+          </div>
+          <div class="card" style="margin-top:28px">
+            <h3>最終稿特徵</h3>
+            <p class="body">652 字、4 段、平均分 4.75、硬規則 0 問題；第 2 輪通過。</p>
+          </div>
+        </div>
+      </div>
+      <div class="page-no">10 / 15</div>
+    </section>
+
+    <section class="slide">
+      <h2 class="slide-title">十、實驗設計：同素材、同模型、同審稿 <small>只有「多輪修稿」與「單次直寫」兩組不同</small></h2>
+      <div class="content">
+        <div class="grid3">
+          <div class="card"><h3>輸入</h3><p class="body">同一份 <code>inputs/real1.txt</code> 素材；真實 API 模式，10 筆實驗。</p></div>
+          <div class="card"><h3>迴圈組</h3><p class="body">素材檢查 → 大綱 → 初稿 → 独立審稿 → 退回修改；最多 3 次修改。</p></div>
+          <div class="card"><h3>對照組</h3><p class="body">同 draft_model，只呼叫一次直接生成；不規劃、不修改。</p></div>
+        </div>
+        <div class="grid2" style="margin-top:36px">
+          <div class="card"><h3>公平性控制</h3><p class="body">同素材、同模型、同 hard_rules、同 review_prompt、同 pass_threshold。</p></div>
+          <div class="card"><h3>統計方式</h3><p class="body">預設只納入 <code>mock: false</code> 真實紀錄；排除 Mock 與未標記舊資料。</p></div>
+        </div>
+        <div class="quote">實驗目的：驗證「多輪修稿迴圈是否真的優於單次提示詞直寫」，而不是只看主觀感受。</div>
+      </div>
+      <div class="page-no">11 / 15</div>
+    </section>
+
+    <section class="slide dark">
+      <h2 class="slide-title">十一、實驗最終成果 <small>真實 API 10 筆：迴圈組 5/5 通過，對照組 0/5 通過</small></h2>
+      <div class="content">
+        <div class="grid3" style="margin-bottom:34px">
+          <div class="metric"><strong>100%</strong><span>迴圈組通過率（5 / 5）</span></div>
+          <div class="metric"><strong>4.25</strong><span>迴圈組平均最終分數</span></div>
+          <div class="metric"><strong>760.4</strong><span>迴圈組平均字數</span></div>
+        </div>
+        <table class="table">
+          <thead><tr><th>分組</th><th>通過率</th><th>平均輪數</th><th>平均分數</th><th>具體性</th><th>真誠度</th><th>平均字數</th></tr></thead>
+          <tbody>
+            <tr><td><b>修稿迴圈</b></td><td><span class="status pass">5 / 5 通過</span></td><td>1.40</td><td>4.25</td><td>4.20</td><td>4.00</td><td>760.4</td></tr>
+            <tr><td><b>單次對照</b></td><td><span class="status fail">0 / 5 通過</span></td><td>1.00</td><td>3.80</td><td>3.40</td><td>3.40</td><td>1095.4</td></tr>
+          </tbody>
+        </table>
+        <div class="grid2" style="margin-top:34px">
+          <div class="card"><h3>迴圈組</h3><p class="body">硬規則問題平均 0；字數控制成功，具體性與真誠度較高。</p></div>
+          <div class="card"><h3>對照組</h3><p class="body">5 筆皆因超出 1000 字上限而未通過；平均字數 1095.4。</p></div>
+        </div>
+      </div>
+      <div class="page-no">12 / 15</div>
+    </section>
+
+    <section class="slide">
+      <h2 class="slide-title">十二、修改迴圈案例：第 0 輪到第 2 輪 <small>模型曾誘導編造，審稿攔截後修正並通過</small></h2>
+      <div class="content">
+        <div class="grid3" style="margin-bottom:32px">
+          <div class="card"><div class="kicker">ROUND 0</div><h3>3.50 分｜793 字</h3><p class="body">初稿具體性不足；審稿建議補充「每週交流會」「進度追蹤表」等具體措施。</p></div>
+          <div class="card"><div class="kicker">ROUND 1</div><h3>3.25 分｜651 字</h3><p class="body">出現「即時診斷錯誤代碼」「每週交流會」「進度追蹤表」；審稿判定疑似編造。</p></div>
+          <div class="card"><div class="kicker">ROUND 2</div><h3>4.75 分｜652 字</h3><p class="body">刪除素材外虛構內容，補回個人化卡片與齊心完成專案；硬規則 0 問題。</p></div>
+        </div>
+        <div class="grid2">
+          <div class="card"><h3>有效改善</h3><p class="body">字數從 793 收斂至 651～652；編造內容被攔截並清除；最終稿通過。</p></div>
+          <div class="card"><h3>暴露風險</h3><p class="body">審稿建議若舉例素材外措施，可能誘導修改模型編造；未來需更嚴格限制 suggestions。</p></div>
+        </div>
+      </div>
+      <div class="page-no">13 / 15</div>
+    </section>
+
+    <section class="slide dark">
+      <h2 class="slide-title">十三、反思：設計取捨、限制與未來改進 <small>成果完整，但仍需處理模型隨機性與審稿偏高</small></h2>
+      <div class="content grid2">
+        <div class="card">
+          <h3>設計取捨</h3>
+          <ul class="body">
+            <li>為降低編造，審稿模型可使用較低 temperature。</li>
+            <li>為確保字數，使用 target 450～650 作修改提示；硬規則仍保留 400～1000。</li>
+            <li>為公平比較，baseline 與 loop 使用相同模型、規則與審稿提示詞。</li>
+          </ul>
+        </div>
+        <div class="card">
+          <h3>目前限制</h3>
+          <ul class="body">
+            <li>模型仍可能出現簡體字、細節弱化或分數波動。</li>
+            <li>審稿模型有時偏高；人工抽查發現部分 4 分稿仍有格式或佔位符問題。</li>
+            <li>單一修改案例不足以定量驗證「審稿建議誘導」的穩定性。</li>
+          </ul>
+        </div>
+        <div class="card" style="grid-column:1 / span 2">
+          <h3>未來改進</h3>
+          <p class="body">增加更多輸入情境與盲測；讓審稿 suggestions 禁止任何素材外未來承諾；加入簡體字／佔位符／活動名稱誤寫的硬規則；支援可切換模型與更完整的操作截圖。</p>
+        </div>
+      </div>
+      <div class="page-no">14 / 15</div>
+    </section>
+
+    <section class="slide">
+      <h2 class="slide-title">十四、最終成果與繳交連結 <small>完整實作、可操作 Demo、公開程式與三分鐘內影片</small></h2>
+      <div class="content">
+        <div class="grid3" style="margin-bottom:38px">
+          <div class="metric"><strong>42</strong><span>單元測試全部通過</span></div>
+          <div class="metric"><strong>10</strong><span>真實 API 實驗紀錄</span></div>
+          <div class="metric"><strong>1 / 0</strong><span>迴圈組 / 對照組通過率</span></div>
+        </div>
+        <div class="card" style="padding:42px">
+          <h3>專案最終成果</h3>
+          <p class="lead">具備完整修稿迴圈、獨立審稿、確定性硬規則、對照組、實驗彙整、網頁介面、公開後端與可重現的測試。</p>
+          <div class="final-links">
+            <a class="pill-link" href="https://youtu.be/AWUNKD5gI5c" target="_blank" rel="noreferrer">YouTube Demo</a>
+            <a class="pill-link" href="https://thumperhuang.github.io/Generative-AI-Project/" target="_blank" rel="noreferrer">GitHub Pages</a>
+            <a class="pill-link" href="https://github.com/ThumperHuang/Generative-AI-Project" target="_blank" rel="noreferrer">GitHub Repository</a>
+            <a class="pill-link" href="https://generative-ai-project-api.onrender.com" target="_blank" rel="noreferrer">Render API</a>
+          </div>
+        </div>
+        <div class="quote">所有實作與驗證結果皆以 GitHub 公開專案與 GitHub Pages 動態版呈現。</div>
+      </div>
+      <div class="page-no">15 / 15</div>
+    </section>
+  </main>
+  <script>
+    const slides = [...document.querySelectorAll(".slide")];
+    let current = 0;
+    function show(index) {
+      current = Math.max(0, Math.min(slides.length - 1, index));
+      slides[current].scrollIntoView({ block: "start" });
+    }
+    document.querySelector("#prev").addEventListener("click", () => show(current - 1));
+    document.querySelector("#next").addEventListener("click", () => show(current + 1));
+    document.querySelector("#export").addEventListener("click", () => window.print());
+    document.addEventListener("keydown", event => {
+      if (event.key === "ArrowRight" || event.key === "PageDown") show(current + 1);
+      if (event.key === "ArrowLeft" || event.key === "PageUp") show(current - 1);
+      if (event.key === "Home") show(0);
+      if (event.key === "End") show(slides.length - 1);
+    });
+  </script>
+</body>
+</html>

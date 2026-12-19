@@ -148,7 +148,7 @@ GitHub Pages 版位於 <https://thumperhuang.github.io/Generative-AI-Project/>�
 - 勾選 Mock：使用固定模擬內容，不呼叫 AI。
 - 取消勾選：呼叫 Render 後端的真實模式；後端需在 Render 環境變數設定 `GROQ_API_KEY`。
 
-Render Blueprint 設定在 `render.yaml`。若尚未建立後端，可由 [Deploy to Render](https://render.com/deploy?repo=https://github.com/ThumperHuang/Generative-AI-Project) 建立服務；首次建立後請在 Render Dashboard 的 Environment 中填入 `GROQ_API_KEY`。後端預設網址為 <https://generative-ai-project-api.onrender.com>，免費方案首次喚醒可能需要等待。
+Render Blueprint 設定在 `render.yaml`，後端已部署於 <https://generative-ai-project-api.onrender.com>。若需重新建立服務，可由 [Deploy to Render](https://render.com/deploy?repo=https://github.com/ThumperHuang/Generative-AI-Project) 進行；請在 Render Dashboard 的 Environment 中設定 `GROQ_API_KEY`。免費方案首次喚醒可能需要等待。
 
 ### 操作流程
 
@@ -162,7 +162,7 @@ Mock 模式只用來測試流程與介面，不會呼叫 AI。它使用固定的
 
 ### 安全限制與使用限制
 
-- 伺服器只綁定 `127.0.0.1`，僅本機可連線。
+- 本機 `python server.py` 只綁定 `127.0.0.1`，僅本機可連線；Render 部署由平台以 `0.0.0.0` 提供外部服務。
 - 金鑰只由伺服器從環境變數 `GROQ_API_KEY` 讀取；網頁不提供金鑰輸入欄位，也不會將金鑰寫入檔案。
 - 網頁模式呼叫引擎時不儲存結果，因此不會寫入 `outputs/` 與 `logs/`。
 - 同一時間只允許一個修稿工作；已有工作執行時，新請求會收到 HTTP 429。
@@ -170,7 +170,7 @@ Mock 模式只用來測試流程與介面，不會呼叫 AI。它使用固定的
 - 前端使用 `textContent` 顯示後端文字。
 - 素材去除前後空白後最多 5000 字。
 - 工作紀錄只存在伺服器記憶體，最多保留最近 20 筆；伺服器重啟後紀錄會消失。
-- 此介面不支援多人同時使用，不適合直接公開上網部署。
+- 同時只允許一個修稿工作，工作紀錄也只存在單一服務程序的記憶體；目前不適合高並發或長期公開服務。
 
 ### API 簡表
 
@@ -206,7 +206,7 @@ python -m unittest discover -s tests -v
 ### 最終成果
 
 - 本機 `server.py` 提供設定檔清單、背景執行、進度輪詢與錯誤處理；前端可顯示每輪分數、缺點、建議與最終稿。
-- GitHub Pages 動態版可直接開啟：<https://thumperhuang.github.io/Generative-AI-Project/>，並可切換 Mock/真實模式。
+- GitHub Pages 動態版可直接開啟：<https://thumperhuang.github.io/Generative-AI-Project/>，並可切換 Mock/真實模式；已驗證 Render 後端可回傳設定檔、建立 job、輪詢完成，且 Pages 可透過 CORS 呼叫後端。
 - 專案完整測試為 **42 項通過**；真實 API 實驗共 10 筆，迴圈組 5 筆全部通過，對照組 5 筆全部未通過。
 
 ### 文字與操作畫面

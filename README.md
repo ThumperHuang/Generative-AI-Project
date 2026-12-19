@@ -126,6 +126,10 @@ python server.py
 
 使用 Mock 模式不需要設定 API 金鑰。啟動後，在瀏覽器開啟 <http://127.0.0.1:8000>；回到 PowerShell 按 `Ctrl+C` 可停止伺服器。
 
+### GitHub Pages 靜態版
+
+GitHub Pages 版位於 <https://thumperhuang.github.io/Generative-AI-Project/>，只提供 Mock 流程展示，不會呼叫 AI，也不會連線到本機 `server.py`。此頁面適合展示介面與流程；若需要真實模型執行，請在本機依上方方式啟動 `server.py`。
+
 ### 操作流程
 
 1. 從下拉選單選擇設定檔，貼上素材並按「開始修稿」。

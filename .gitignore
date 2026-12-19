@@ -6,3 +6,4 @@ outputs/*
 !outputs/summary.md
 !outputs/analysis.md
 inputs/real1.txt
+Groq API Key.docx

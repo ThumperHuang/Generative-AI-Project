@@ -1,0 +1,265 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>修稿小助手｜GitHub Pages 示範版</title>
+  <style>
+    :root {
+      color-scheme: light;
+      font-family: "Segoe UI", "Noto Sans TC", sans-serif;
+      color: #20302b;
+      background: #f3f6f3;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 32px 16px; }
+    main { max-width: 900px; margin: 0 auto; }
+    h1, h2, h3 { color: #214e3d; }
+    h1 { margin-top: 0; }
+    .panel {
+      background: #fff;
+      border: 1px solid #dce6df;
+      border-radius: 12px;
+      padding: 22px;
+      margin: 18px 0;
+      box-shadow: 0 4px 16px #173a2910;
+    }
+    label { display: block; font-weight: 650; margin: 14px 0 7px; }
+    select, textarea, button {
+      font: inherit;
+      border-radius: 7px;
+      padding: 10px 12px;
+    }
+    select, textarea { width: 100%; border: 1px solid #bdcec2; }
+    textarea { min-height: 190px; resize: vertical; }
+    .mock-option { display: flex; align-items: center; gap: 8px; }
+    .mock-option label { margin: 0; }
+    button {
+      border: 0;
+      background: #28714e;
+      color: white;
+      font-weight: 700;
+      cursor: pointer;
+      margin-top: 16px;
+      min-width: 140px;
+    }
+    button:disabled { background: #82988a; cursor: wait; }
+    .muted { color: #5b6d62; }
+    .error { color: #a32626; font-weight: 650; }
+    .pass { color: #17663b; font-weight: 700; }
+    pre {
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      background: #f5f8f5;
+      border-radius: 7px;
+      padding: 14px;
+      margin: 8px 0 0;
+    }
+    table { border-collapse: collapse; width: 100%; margin-top: 10px; }
+    th, td { padding: 9px; border-bottom: 1px solid #dce6df; text-align: left; }
+    .round { padding: 12px 0; border-top: 1px solid #e3ebe5; }
+    ul { padding-left: 24px; }
+    li { margin: 5px 0; }
+    @media (max-width: 600px) {
+      body { padding: 18px 10px; }
+      .panel { padding: 16px; }
+      th, td { padding: 6px 3px; font-size: .9rem; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>修稿小助手</h1>
+    <p class="muted">GitHub Pages 靜態示範版：只執行固定 Mock 流程，不呼叫 AI。</p>
+
+    <form id="run-form" class="panel">
+      <label for="config">設定檔</label>
+      <select id="config" name="config" required>
+        <option value="essay.yaml">essay.yaml</option>
+      </select>
+
+      <label for="material">素材文字</label>
+      <textarea id="material" name="material" maxlength="5000" required
+        placeholder="請貼上你的經歷與想表達的內容（最多 5000 字）"></textarea>
+      <p class="muted"><span id="char-count">0</span> / 5000 字</p>
+
+      <div class="mock-option">
+        <input id="mock" name="mock" type="checkbox" checked disabled>
+        <label for="mock">使用 Mock 模式</label>
+      </div>
+      <p class="muted">Mock 只用來測試流程，不會依素材產生內容。</p>
+      <button id="submit-button" type="submit">開始修稿</button>
+      <p id="form-message" aria-live="polite"></p>
+    </form>
+
+    <section id="result" class="panel" aria-live="polite" hidden>
+      <h2>執行結果</h2>
+      <h3>即時進度</h3>
+      <ol id="progress-events"></ol>
+      <div id="result-content"></div>
+    </section>
+  </main>
+
+  <script>
+    const form = document.querySelector("#run-form");
+    const submitButton = document.querySelector("#submit-button");
+    const formMessage = document.querySelector("#form-message");
+    const resultPanel = document.querySelector("#result");
+    const resultContent = document.querySelector("#result-content");
+    const progressEvents = document.querySelector("#progress-events");
+    const materialInput = document.querySelector("#material");
+
+    const mockEvents = [
+      ["material_check", { stage: 1 }],
+      ["planning", { stage: 2 }],
+      ["drafting", { stage: 3, round: 0 }],
+      ["reviewing", { stage: 4, round: 0 }],
+      ["review_result", { round: 0, average_score: 3.0 }],
+      ["revision", { round: 0, next_round: 1 }],
+      ["reviewing", { stage: 4, round: 1 }],
+      ["review_result", { round: 1, average_score: 3.5 }],
+      ["revision", { round: 1, next_round: 2 }],
+      ["reviewing", { stage: 4, round: 2 }],
+      ["review_result", { round: 2, average_score: 4.25 }],
+      ["round_passed", { round: 2 }],
+      ["completed", { stage: 5, saved: false }]
+    ];
+
+    const mockRounds = [
+      {
+        scores: { specificity: 3, sincerity: 3, structure: 3, tone: 3 },
+        average_score: 3.0,
+        weaknesses: ["示範缺點：固定 Mock 內容不依素材產生。"],
+        suggestions: ["示範建議：請在本機真實模式輸入自己的素材。"],
+        hard_issues: [],
+        char_count: 520
+      },
+      {
+        scores: { specificity: 4, sincerity: 3, structure: 4, tone: 3 },
+        average_score: 3.5,
+        weaknesses: ["示範缺點：此頁面只展示流程。"],
+        suggestions: ["示範建議：真實模式才會分析素材。"],
+        hard_issues: [],
+        char_count: 560
+      },
+      {
+        scores: { specificity: 4, sincerity: 4, structure: 4, tone: 5 },
+        average_score: 4.25,
+        weaknesses: ["示範缺點：內容固定，不會引用你的素材。"],
+        suggestions: ["示範建議：本機真實模式可產生實際修稿。"],
+        hard_issues: [],
+        char_count: 600
+      }
+    ];
+
+    const mockDraft = [
+      "這是一段固定的 Mock 示範稿件。",
+      "它只用來展示 GitHub Pages 上的介面、進度事件與每輪審稿表格。",
+      "貼上的素材不會影響這段內容，也不會呼叫任何 AI 服務。",
+      "若要處理自己的素材，請在本機啟動 server.py 並使用真實模式。"
+    ].join("\n\n");
+
+    function addText(parent, tag, text, className) {
+      const element = document.createElement(tag);
+      element.textContent = text == null ? "" : String(text);
+      if (className) element.className = className;
+      parent.appendChild(element);
+      return element;
+    }
+
+    function addStringList(parent, title, values) {
+      addText(parent, "h3", title);
+      const list = document.createElement("ul");
+      for (const value of values || []) addText(list, "li", value);
+      parent.appendChild(list);
+    }
+
+    function renderResult() {
+      resultContent.replaceChildren();
+      addText(resultContent, "p", "修稿通過", "pass");
+      const heading = document.createElement("div");
+      heading.style.display = "flex";
+      heading.style.alignItems = "center";
+      heading.style.justifyContent = "space-between";
+      addText(heading, "h3", "最終稿");
+      const copyButton = addText(heading, "button", "複製");
+      copyButton.type = "button";
+      copyButton.addEventListener("click", async () => {
+        try {
+          await navigator.clipboard.writeText(mockDraft);
+          copyButton.textContent = "已複製";
+        } catch {
+          formMessage.textContent = "複製失敗，請確認瀏覽器剪貼簿權限。";
+          formMessage.className = "error";
+        }
+      });
+      resultContent.appendChild(heading);
+      addText(resultContent, "pre", mockDraft);
+
+      addText(resultContent, "h3", "每輪審稿");
+      for (const [index, round] of mockRounds.entries()) {
+        const section = document.createElement("section");
+        section.className = "round";
+        addText(section, "h3", "第 " + index + " 輪");
+        const table = document.createElement("table");
+        const body = document.createElement("tbody");
+        const dimensions = [
+          ["具體性", "specificity"],
+          ["真誠度", "sincerity"],
+          ["結構", "structure"],
+          ["語氣", "tone"]
+        ];
+        for (const [label, key] of dimensions) {
+          const row = document.createElement("tr");
+          addText(row, "th", label);
+          addText(row, "td", round.scores[key]);
+          body.appendChild(row);
+        }
+        for (const [label, value] of [
+          ["平均分數", round.average_score],
+          ["字數", round.char_count]
+        ]) {
+          const row = document.createElement("tr");
+          addText(row, "th", label);
+          addText(row, "td", value);
+          body.appendChild(row);
+        }
+        table.appendChild(body);
+        section.appendChild(table);
+        addStringList(section, "缺點", round.weaknesses);
+        addStringList(section, "修改建議", round.suggestions);
+        addStringList(section, "硬規則問題", round.hard_issues);
+        resultContent.appendChild(section);
+      }
+    }
+
+    async function runMockDemo() {
+      submitButton.disabled = true;
+      submitButton.textContent = "處理中…";
+      formMessage.textContent = "";
+      formMessage.className = "";
+      resultPanel.hidden = false;
+      progressEvents.replaceChildren();
+      resultContent.replaceChildren();
+
+      for (const [event, info] of mockEvents) {
+        await new Promise(resolve => setTimeout(resolve, 250));
+        addText(progressEvents, "li", event + "：" + JSON.stringify(info));
+      }
+
+      renderResult();
+      submitButton.disabled = false;
+      submitButton.textContent = "開始修稿";
+    }
+
+    materialInput.addEventListener("input", () => {
+      document.querySelector("#char-count").textContent = materialInput.value.length;
+    });
+
+    form.addEventListener("submit", event => {
+      event.preventDefault();
+      runMockDemo();
+    });
+  </script>
+</body>
+</html>
